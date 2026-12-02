@@ -7,6 +7,11 @@ import { useRole } from "@/contexts/RoleContext";
 import { BuyerHomeDashboard } from "@/components/buyer/BuyerHomeDashboard";
 import { BuyerOnboardingSignup } from "@/components/buyer/BuyerOnboardingSignup";
 import {
+  BuyerItemSelection,
+  SelectedPurchaseItem,
+} from "@/components/buyer/BuyerItemSelection";
+import { BuyerPurchaseRequest } from "@/components/buyer/BuyerPurchaseRequest";
+import {
   Search,
   Sparkles,
   ChevronDown,
@@ -27,6 +32,8 @@ import {
   Layers,
   UserPlus,
   ShoppingBag,
+  ClipboardList,
+  FileText,
 } from "lucide-react";
 
 // 육류/축산 전용 카테고리 (우육/소고기, 돈육, 가공육 등)
@@ -99,8 +106,9 @@ interface BuyerMainPageProps {
 export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
   const router = useRouter();
   const { currentUser } = useRole();
-  // 구매자 첫 화면 기본값: 회원가입 & 신뢰 배지 수집 화면 (바구니는 Step 2 탭/가입 후 진입)
-  const [buyerStage, setBuyerStage] = useState<"signup" | "dashboard">("signup");
+  // 구매자 3단계 흐름: 화면 1(회원가입/배지) -> 화면 2(카테고리·품목 설정) -> 화면 3(구매요청서 PR)
+  const [buyerStage, setBuyerStage] = useState<"signup" | "items" | "pr" | "dashboard">("signup");
+  const [selectedPrItems, setSelectedPrItems] = useState<SelectedPurchaseItem[]>([]);
   const [selectedRegion, setSelectedRegion] = useState("서울 종로구");
   const [searchWord, setSearchWord] = useState("");
   const [activeTab, setActiveTab] = useState<"compare" | "regular">("compare");
@@ -152,31 +160,55 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
             <span className="p-1 bg-blue-500 rounded-lg text-white font-bold text-sm">🏪</span>
             <span className="font-extrabold text-blue-300">[셀프바이어 BUYER]</span>
 
-            {/* 구매자 내부 단계 스위치: 1. 회원가입 & 배지 등록(기본 첫화면) / 2. 견적 바구니·대시보드 */}
-            <div className="inline-flex items-center rounded-xl bg-slate-800/90 p-0.5 border border-slate-700">
+            {/* 구매자 1 -> 2 -> 3 공식 화면 흐름 스위치 */}
+            <div className="inline-flex items-center rounded-xl bg-slate-800/90 p-0.5 border border-slate-700 flex-wrap justify-center">
               <button
                 type="button"
                 onClick={() => setBuyerStage("signup")}
-                className={`px-3 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
                   buyerStage === "signup"
                     ? "bg-blue-600 text-white shadow-xs"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                <span>1. 회원가입 &amp; 신뢰 배지</span>
+                <span>화면 1 · 회원가입/배지</span>
               </button>
               <button
                 type="button"
-                onClick={() => setBuyerStage("dashboard")}
-                className={`px-3 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
-                  buyerStage === "dashboard"
+                onClick={() => setBuyerStage("items")}
+                className={`px-2.5 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "items"
                     ? "bg-blue-600 text-white shadow-xs"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>화면 2 · 품목 설정</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuyerStage("pr")}
+                className={`px-2.5 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "pr"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>화면 3 · 구매요청서(PR)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuyerStage("dashboard")}
+                className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "dashboard"
+                    ? "bg-slate-600 text-white shadow-xs"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
                 <ShoppingBag className="w-3.5 h-3.5" />
-                <span>2. 견적 바구니·대시보드</span>
+                <span>기존 대시보드</span>
               </button>
             </div>
           </div>
@@ -227,10 +259,45 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
         </div>
       </div>
 
-      {/* 구매자 첫 화면: 회원가입 & 신뢰 배지 등록 */}
+      {/* 구매자 화면 1: 회원가입 & 신뢰 배지 등록 */}
       {buyerStage === "signup" ? (
         <BuyerOnboardingSignup
           onCompleteToDashboard={() => {
+            setBuyerStage("items");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        />
+      ) : buyerStage === "items" ? (
+        /* 구매자 화면 2: 배민식 카테고리 선정 -> 품목 선정 + 이외의 품목 직접 입력 */
+        <BuyerItemSelection
+          initialSelectedItems={selectedPrItems}
+          onBackToSignup={() => {
+            setBuyerStage("signup");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+          onProceedToPR={(items) => {
+            setSelectedPrItems(items);
+            setBuyerStage("pr");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        />
+      ) : buyerStage === "pr" ? (
+        /* 구매자 화면 3: 구매요청서 (PR / 견적 희망서) */
+        <BuyerPurchaseRequest
+          selectedItems={selectedPrItems}
+          onBackToItems={() => {
+            setBuyerStage("items");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+          onGoToDashboard={() => {
             setBuyerStage("dashboard");
             if (typeof window !== "undefined") {
               window.scrollTo({ top: 0, behavior: "smooth" });
@@ -239,7 +306,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
         />
       ) : (
         <>
-          {/* 🚀 살롱순라 맞춤 구매자 대시보드 (원클릭 발주 + OCR 명세서 감시 + 마장동 실시간 시세) */}
+          {/* 🚀 기존 구매자 대시보드 (원클릭 발주 + OCR 명세서 감시 + 마장동 실시간 시세) */}
           <BuyerHomeDashboard />
 
       {/* 구분선 */}

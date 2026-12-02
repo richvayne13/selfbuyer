@@ -6,6 +6,9 @@ export interface UnifiedRfqItem {
   standard_item_id: string;
   monthly_qty: number;
   current_unit_price: number | null;
+  brand?: string;
+  grade?: string;
+  storage_type?: string;
   standard_items: {
     item_name: string;
     base_unit: string;
@@ -51,6 +54,14 @@ export interface UnifiedRfq {
   deadline: string;
   status: "OPEN" | "CLOSED" | "CONTRACTED";
   created_at: string;
+  // 구매요청서(PR) 거래 조건 메타데이터
+  quote_accept_period?: string;
+  min_valid_period?: string;
+  delivery_time_slot?: string;
+  origin_preference?: string;
+  processing_type?: string;
+  sample_requested?: boolean;
+  special_note?: string;
   profiles: {
     company_name: string;
     address?: string;
@@ -221,7 +232,7 @@ export function getUnifiedRfqById(id: string): UnifiedRfq | null {
   return rfqs.find((r) => r.id === id) || rfqs[0] || null;
 }
 
-// 1. 구매자: 새 견적 요청서 등록 -> 스토어에 즉시 저장
+// 1. 구매자: 새 견적 요청서(PR) 등록 -> 스토어에 즉시 저장
 export function createUnifiedRfq(
   rfqInput: {
     restaurant_id: string;
@@ -231,6 +242,13 @@ export function createUnifiedRfq(
     delivery_days: string[];
     payment_terms: string;
     deadline: string;
+    quote_accept_period?: string;
+    min_valid_period?: string;
+    delivery_time_slot?: string;
+    origin_preference?: string;
+    processing_type?: string;
+    sample_requested?: boolean;
+    special_note?: string;
   },
   restaurantProfile: {
     company_name: string;
@@ -245,6 +263,9 @@ export function createUnifiedRfq(
     category?: string;
     spec?: string;
     base_unit?: string;
+    brand?: string;
+    grade?: string;
+    storage_type?: string;
     monthly_qty: number;
     current_unit_price: number | null;
   }>
@@ -258,11 +279,19 @@ export function createUnifiedRfq(
     standard_item_id: item.standard_item_id || `std-${idx}`,
     monthly_qty: item.monthly_qty,
     current_unit_price: item.current_unit_price,
+    brand: item.brand || "상관없음",
+    grade: item.grade || "상관없음",
+    storage_type: item.storage_type || "상관없음",
     standard_items: {
       item_name: item.item_name,
       base_unit: item.base_unit || "kg",
-      category: item.category || "기타",
-      spec: item.spec || "표준 규격",
+      category: item.category || "육류",
+      spec:
+        item.spec ||
+        [item.brand, item.grade, item.storage_type]
+          .filter((v) => v && v !== "상관없음")
+          .join(" / ") ||
+        "상관없음",
     },
   }));
 
@@ -275,6 +304,13 @@ export function createUnifiedRfq(
     delivery_days: rfqInput.delivery_days,
     payment_terms: rfqInput.payment_terms,
     deadline: rfqInput.deadline,
+    quote_accept_period: rfqInput.quote_accept_period,
+    min_valid_period: rfqInput.min_valid_period,
+    delivery_time_slot: rfqInput.delivery_time_slot,
+    origin_preference: rfqInput.origin_preference,
+    processing_type: rfqInput.processing_type,
+    sample_requested: rfqInput.sample_requested,
+    special_note: rfqInput.special_note,
     status: "OPEN",
     created_at: now,
     profiles: restaurantProfile,
@@ -286,6 +322,7 @@ export function createUnifiedRfq(
   const next = [newRfq, ...list];
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event("selfbuyer:rfq_updated"));
   }
 
   return newRfq;

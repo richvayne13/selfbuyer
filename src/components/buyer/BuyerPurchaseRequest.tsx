@@ -1,0 +1,933 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import Link from "next/link";
+import { useRole } from "@/contexts/RoleContext";
+import { createUnifiedRfq, UnifiedRfq } from "@/lib/unified-rfq-store";
+import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
+import {
+  FileText,
+  ArrowLeft,
+  Plus,
+  Trash2,
+  Calendar,
+  ShieldCheck,
+  Clock,
+  Truck,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  Send,
+  Info,
+  CreditCard,
+  Scissors,
+  Globe,
+  FileSpreadsheet,
+  Briefcase,
+} from "lucide-react";
+
+interface PrRow {
+  id: string;
+  category: string;
+  itemName: string;
+  brand: string;
+  customBrand?: string;
+  grade: string;
+  customGrade?: string;
+  storageType: string;
+  monthlyQty: string;
+  unit: "kg" | "박스" | "팩";
+}
+
+const BRAND_OPTIONS = [
+  "상관없음",
+  "엑셀(EXCEL)",
+  "IBP",
+  "스위프트(Swift)",
+  "TEYS",
+  "AMH",
+  "도드람(한돈)",
+  "선진포크",
+  "직접 입력",
+];
+
+const GRADE_OPTIONS = [
+  "상관없음",
+  "프라임(Prime)",
+  "초이스(Choice)",
+  "셀렉트(Select)",
+  "S등급",
+  "GF(곡물비육)",
+  "1++ / 1+등급",
+  "1등급",
+  "직접 입력",
+];
+
+const STORAGE_OPTIONS = ["상관없음", "냉장 (Chilled)", "냉동 (Frozen)"];
+
+const QUOTE_ACCEPT_OPTIONS = [
+  { label: "3일 이내 마감", days: 3 },
+  { label: "7일 이내 마감 (추천)", days: 7 },
+  { label: "14일 이내 마감", days: 14 },
+  { label: "30일 이내 마감", days: 30 },
+];
+
+const MIN_VALID_OPTIONS = [
+  { label: "최소 1개월 이상 단가 유지", months: 1 },
+  { label: "최소 3개월 이상 단가 유지 (추천)", months: 3 },
+  { label: "최소 6개월 이상 단가 유지", months: 6 },
+  { label: "최소 1년(연간) 단가 유지", months: 12 },
+  { label: "시세 연동 협의 (월별 조정)", months: 1 },
+];
+
+const DELIVERY_CYCLE_OPTIONS = [
+  { label: "주 2회 정기 배송", days: ["화", "금"] },
+  { label: "주 3회 정기 배송 (화·목·토)", days: ["화", "목", "토"] },
+  { label: "매일 배송 (주 6일)", days: ["월", "화", "수", "목", "금", "토"] },
+  { label: "필요 시 수시 발주", days: ["수시"] },
+];
+
+interface BuyerPurchaseRequestProps {
+  selectedItems: SelectedPurchaseItem[];
+  onBackToItems: () => void;
+  onGoToDashboard?: () => void;
+}
+
+export function BuyerPurchaseRequest({
+  selectedItems,
+  onBackToItems,
+  onGoToDashboard,
+}: BuyerPurchaseRequestProps) {
+  const { currentUser } = useRole();
+
+  const todayFormatted = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}.${m}.${day}`;
+  }, []);
+
+  // 문서 헤더 상호명 (로그인한 구매자 상호명 자동 반영, 미로그인 시 회의 예시 '제이앤디')
+  const [companyName, setCompanyName] = useState(
+    currentUser?.role === "RESTAURANT" ? currentUser.name : "제이앤디"
+  );
+
+  // 선택된 품목 -> PR 행으로 초기화 (회의 화이트보드 예시 그대로 반영)
+  const initialRows: PrRow[] = useMemo(() => {
+    const source =
+      selectedItems.length > 0
+        ? selectedItems
+        : [
+            {
+              category: "육류",
+              itemName: "살치",
+              defaultBrand: "엑셀(EXCEL)",
+              defaultGrade: "초이스(Choice)",
+            },
+            {
+              category: "육류",
+              itemName: "차돌박이",
+              defaultBrand: "상관없음",
+              defaultGrade: "초이스(Choice)",
+            },
+            {
+              category: "육류",
+              itemName: "채끝",
+              defaultBrand: "상관없음",
+              defaultGrade: "상관없음",
+            },
+          ];
+
+    return source.map((item, idx) => ({
+      id: `pr-row-${idx}-${item.itemName}`,
+      category: item.category || "육류",
+      itemName: item.itemName,
+      brand: item.defaultBrand || "상관없음",
+      grade: item.defaultGrade || "상관없음",
+      storageType: "상관없음",
+      monthlyQty: "300",
+      unit: "kg",
+    }));
+  }, [selectedItems]);
+
+  const [rows, setRows] = useState<PrRow[]>(initialRows);
+
+  // 핵심 필수 옵션 2종 (회의 화이트보드)
+  const [quoteAcceptPeriod, setQuoteAcceptPeriod] = useState(QUOTE_ACCEPT_OPTIONS[1].label);
+  const [minValidPeriod, setMinValidPeriod] = useState(MIN_VALID_OPTIONS[1].label);
+
+  // AI 추천 추가 실무 옵션 (회의 요청: "견적 허용 기간과 최소 유효기간 말고 더 설정할 게 있을지")
+  const [deliveryCycle, setDeliveryCycle] = useState(DELIVERY_CYCLE_OPTIONS[1].label);
+  const [deliveryTimeSlot, setDeliveryTimeSlot] = useState("오전 10시 전 (새벽/아침 배송)");
+  const [paymentTerms, setPaymentTerms] = useState(
+    currentUser?.safePayOptIn ? "셀프바이어 안심결제 (초기 3회)" : "월말 정산"
+  );
+  const [originPreference, setOriginPreference] = useState("상관없음 (단가·품질 우선)");
+  const [processingType, setProcessingType] = useState("원육(박스) 그대로 납품");
+  const [sampleRequested, setSampleRequested] = useState(true);
+  const [specialNote, setSpecialNote] = useState("");
+
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submittedRfq, setSubmittedRfq] = useState<UnifiedRfq | null>(null);
+
+  const updateRow = (id: string, patch: Partial<PrRow>) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const addEmptyRow = () => {
+    setRows((prev) => [
+      ...prev,
+      {
+        id: `pr-row-${Date.now()}`,
+        category: "육류",
+        itemName: "",
+        brand: "상관없음",
+        grade: "상관없음",
+        storageType: "상관없음",
+        monthlyQty: "",
+        unit: "kg",
+      },
+    ]);
+  };
+
+  const removeRow = (id: string) => {
+    if (rows.length <= 1) return;
+    setRows((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const handleSubmitPR = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (!companyName.trim()) {
+      setErrorMsg("상호명을 입력해 주세요.");
+      return;
+    }
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.category.trim() || !r.itemName.trim()) {
+        setErrorMsg(`${i + 1}번째 행의 필수 항목(카테고리, 품목)을 입력해 주세요.`);
+        return;
+      }
+      const qtyNum = Number(r.monthlyQty);
+      if (!qtyNum || qtyNum <= 0) {
+        setErrorMsg(`"${r.itemName}"의 필수 항목(월 평균 사용량)을 1 이상 입력해 주세요.`);
+        return;
+      }
+    }
+
+    const acceptObj =
+      QUOTE_ACCEPT_OPTIONS.find((o) => o.label === quoteAcceptPeriod) || QUOTE_ACCEPT_OPTIONS[1];
+    const validObj =
+      MIN_VALID_OPTIONS.find((o) => o.label === minValidPeriod) || MIN_VALID_OPTIONS[1];
+    const cycleObj =
+      DELIVERY_CYCLE_OPTIONS.find((o) => o.label === deliveryCycle) || DELIVERY_CYCLE_OPTIONS[1];
+
+    const deadlineDate = new Date();
+    deadlineDate.setDate(deadlineDate.getDate() + acceptObj.days);
+
+    const created = createUnifiedRfq(
+      {
+        restaurant_id: currentUser?.id || `buyer-${Date.now()}`,
+        title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
+        region: currentUser?.regions?.[0] || "서울 종로/중구",
+        contract_months: validObj.months,
+        delivery_days: cycleObj.days,
+        payment_terms: paymentTerms,
+        deadline: deadlineDate.toISOString(),
+        quote_accept_period: quoteAcceptPeriod,
+        min_valid_period: minValidPeriod,
+        delivery_time_slot: deliveryTimeSlot,
+        origin_preference: originPreference,
+        processing_type: processingType,
+        sample_requested: sampleRequested,
+        special_note: specialNote.trim() || undefined,
+      },
+      {
+        company_name: companyName.trim(),
+        address: currentUser?.address || "서울 종로구",
+        business_number: currentUser?.businessNumber || "-",
+        representative: currentUser?.representative || `${companyName.trim()} 대표`,
+        phone: currentUser?.phone || "-",
+      },
+      rows.map((r, idx) => {
+        const finalBrand =
+          r.brand === "직접 입력" ? r.customBrand?.trim() || "상관없음" : r.brand;
+        const finalGrade =
+          r.grade === "직접 입력" ? r.customGrade?.trim() || "상관없음" : r.grade;
+        return {
+          standard_item_id: `pr-std-${idx}-${r.itemName}`,
+          item_name: r.itemName.trim(),
+          category: r.category.trim(),
+          brand: finalBrand,
+          grade: finalGrade,
+          storage_type: r.storageType,
+          spec: `브랜드: ${finalBrand} / 등급: ${finalGrade} / 보관: ${r.storageType}`,
+          base_unit: r.unit,
+          monthly_qty: Number(r.monthlyQty),
+          current_unit_price: null,
+        };
+      })
+    );
+
+    setSubmittedRfq(created);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  // ==================== PR 발송 완료 화면 ====================
+  if (submittedRfq) {
+    return (
+      <div className="min-h-[75vh] bg-slate-50 py-12 px-4">
+        <div className="max-w-3xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden">
+          <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-slate-900 p-8 text-white text-center space-y-3">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-9 h-9 text-emerald-300" />
+            </div>
+            <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-[11px] font-extrabold">
+              PURCHASE REQUEST (PR) 접수 완료
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+              {submittedRfq.profiles.company_name}의 구매요청서가 발송되었습니다!
+            </h2>
+            <p className="text-sm text-blue-100 max-w-xl mx-auto break-keep">
+              사장님이 직접 거래처를 찾거나 영업 미팅을 잡으실 필요 없이,
+              권역 내 검증된 공급사(Supplier)들이 우측 <strong>[견적 단가]</strong>를 채워 역제안합니다.
+            </p>
+          </div>
+
+          <div className="p-6 sm:p-8 space-y-6">
+            {/* 접수된 PR 문서 요약 */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 text-xs">
+                <span className="font-black text-slate-900 text-sm">{submittedRfq.title}</span>
+                <span className="font-mono text-slate-500">접수일: {todayFormatted}</span>
+              </div>
+
+              <div className="divide-y divide-slate-200/80 text-xs">
+                {submittedRfq.rfq_items.map((it) => (
+                  <div
+                    key={it.id}
+                    className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-black text-[10px]">
+                        {it.standard_items.category}
+                      </span>
+                      <span className="font-black text-slate-900 text-sm">
+                        {it.standard_items.item_name}
+                      </span>
+                      <span className="text-slate-500">
+                        ({it.brand || "상관없음"} · {it.grade || "상관없음"} ·{" "}
+                        {it.storage_type || "상관없음"})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono font-black text-slate-900">
+                        월 {it.monthly_qty.toLocaleString()}
+                        {it.standard_items.base_unit}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                        공급사 견적 대기중
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                <div className="bg-white p-2.5 rounded-xl border border-slate-200">
+                  <span className="text-slate-400 block">견적 허용 기간</span>
+                  <strong className="text-slate-800">{submittedRfq.quote_accept_period}</strong>
+                </div>
+                <div className="bg-white p-2.5 rounded-xl border border-slate-200">
+                  <span className="text-slate-400 block">최소 유효 기간</span>
+                  <strong className="text-blue-700">{submittedRfq.min_valid_period}</strong>
+                </div>
+                <div className="bg-white p-2.5 rounded-xl border border-slate-200">
+                  <span className="text-slate-400 block">배송 주기 · 시간대</span>
+                  <strong className="text-slate-800">
+                    {submittedRfq.delivery_days.join("·")} / {submittedRfq.delivery_time_slot}
+                  </strong>
+                </div>
+                <div className="bg-white p-2.5 rounded-xl border border-slate-200">
+                  <span className="text-slate-400 block">결제 조건 · 가공/샘플</span>
+                  <strong className="text-slate-800">
+                    {submittedRfq.payment_terms} ·{" "}
+                    {submittedRfq.sample_requested ? "샘플 요청" : "샘플 생략"}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* 다음 이동 버튼 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Link
+                href="/admin"
+                className="py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>관리자 관제 피드 확인</span>
+              </Link>
+              <Link
+                href="/supplier/rfqs"
+                className="py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <Briefcase className="w-4 h-4 text-emerald-400" />
+                <span>공급사 견적 공고함 보기</span>
+              </Link>
+              {onGoToDashboard ? (
+                <button
+                  type="button"
+                  onClick={onGoToDashboard}
+                  className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
+                >
+                  기존 바구니·대시보드 보기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSubmittedRfq(null)}
+                  className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
+                >
+                  새 구매요청서 작성
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==================== 메인 구매요청서 (PR) 작성 화면 ====================
+  return (
+    <div className="min-h-[80vh] bg-slate-50/70 pb-20">
+      {/* 상단 타이틀 헤더 */}
+      <section className="bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-extrabold">
+              <FileText className="w-3.5 h-3.5" />
+              <span>구매자(SELFBUYER) 화면 3 · 구매요청서 (PR · Purchase Request)</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+              구매요청서(PR) 최종 작성 및 조건 설정
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500">
+              <strong className="text-slate-900">카테고리 · 품목 · 월 평균 사용량</strong>만 필수
+              기재하시면 됩니다. 브랜드·등급·보관형태는 모르면 <strong>상관없음</strong>으로 두셔도
+              공급사가 최적 단가를 제안합니다.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onBackToItems}
+            className="self-start sm:self-center inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>화면 2 (품목 다시 선택)</span>
+          </button>
+        </div>
+      </section>
+
+      <form onSubmit={handleSubmitPR} className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+        {errorMsg && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* =========================================================================
+            문서 캔버스: 좌측 [구매요청서 PR 박스] + 우측 [공급사 견적 단가 기입란]
+           ========================================================================= */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+          {/* LEFT 9~10 cols: 구매자 작성 구매요청서(PR) 공식 문서 박스 */}
+          <div className="xl:col-span-9 bg-white rounded-3xl border-2 border-slate-800 shadow-md overflow-hidden flex flex-col justify-between">
+            <div className="p-6 sm:p-8 space-y-6">
+              {/* 문서 상단 타이틀 + 우측 상호명/날짜 메타 */}
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-6 border-b-2 border-slate-100">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-extrabold text-blue-600 uppercase tracking-widest">
+                    SELFBUYER PURCHASE REQUEST (PR)
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+                    <span className="text-blue-600">{companyName.trim() || "매장"}</span>의
+                    구매요청서
+                  </h2>
+                </div>
+
+                {/* 화이트보드 우측 상단: 상호명 / 날짜 */}
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 min-w-[240px] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-extrabold text-slate-500 shrink-0">상호명</span>
+                    <input
+                      type="text"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="매장 상호명"
+                      className="text-right font-black text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1 w-36 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-extrabold text-slate-500 shrink-0">날짜</span>
+                    <span className="font-mono font-black text-slate-900 px-2.5 py-0.5">
+                      {todayFormatted}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 필수(Bold) vs 선택(Light) 안내 범례 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="inline-flex items-center gap-1 font-black text-slate-900">
+                    <span className="w-2 h-2 rounded-full bg-slate-900" />
+                    굵은 항목(카테고리 · 품목 · 월 평균 사용량): 필수 기재
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                    <span className="w-2 h-2 rounded-full bg-slate-300" />
+                    연한 항목(브랜드 · 등급 · 보관형태): 선택 (상관없음 가능)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={addEmptyRow}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>품목 행 추가</span>
+                </button>
+              </div>
+
+              {/* PR 품목 테이블 */}
+              <div className="overflow-x-auto -mx-2 px-2">
+                <table className="w-full text-left border-collapse min-w-[680px]">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50/80 text-xs">
+                      <th className="py-3 px-2.5 font-black text-slate-950 w-24">
+                        카테고리 <span className="text-rose-500">*</span>
+                      </th>
+                      <th className="py-3 px-2.5 font-black text-slate-950 min-w-[125px]">
+                        품목 <span className="text-rose-500">*</span>
+                      </th>
+                      <th className="py-3 px-2.5 font-medium text-slate-400 min-w-[125px]">
+                        브랜드 <span className="text-[10px]">(선택)</span>
+                      </th>
+                      <th className="py-3 px-2.5 font-medium text-slate-400 min-w-[125px]">
+                        등급 <span className="text-[10px]">(선택)</span>
+                      </th>
+                      <th className="py-3 px-2.5 font-medium text-slate-400 min-w-[115px]">
+                        보관형태 <span className="text-[10px]">(선택)</span>
+                      </th>
+                      <th className="py-3 px-2.5 font-black text-slate-950 min-w-[135px]">
+                        월 평균 사용량 <span className="text-rose-500">*</span>
+                      </th>
+                      <th className="py-3 px-2 w-10 text-center"></th>
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {rows.map((row) => (
+                      <tr key={row.id} className="hover:bg-blue-50/30 transition-colors">
+                        {/* 카테고리 (필수 Bold) */}
+                        <td className="py-3 px-2.5">
+                          <span className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-900 font-black">
+                            {row.category}
+                          </span>
+                        </td>
+
+                        {/* 품목 (필수 Bold) */}
+                        <td className="py-3 px-2.5">
+                          <input
+                            type="text"
+                            required
+                            value={row.itemName}
+                            onChange={(e) => updateRow(row.id, { itemName: e.target.value })}
+                            placeholder="품목명 입력"
+                            className="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-black text-slate-950 focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+
+                        {/* 브랜드 (선택 드롭다운 / 직접입력) */}
+                        <td className="py-3 px-2.5 space-y-1">
+                          <select
+                            value={row.brand}
+                            onChange={(e) => updateRow(row.id, { brand: e.target.value })}
+                            className={`w-full px-2.5 py-2 rounded-xl border bg-white focus:outline-none focus:border-blue-500 ${
+                              row.brand === "상관없음"
+                                ? "border-slate-200 text-slate-400"
+                                : "border-blue-200 text-slate-800 font-bold"
+                            }`}
+                          >
+                            {BRAND_OPTIONS.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                          </select>
+                          {row.brand === "직접 입력" && (
+                            <input
+                              type="text"
+                              value={row.customBrand || ""}
+                              onChange={(e) => updateRow(row.id, { customBrand: e.target.value })}
+                              placeholder="브랜드 직접 입력"
+                              className="w-full px-2 py-1.5 rounded-lg border border-blue-300 text-[11px] focus:outline-none"
+                            />
+                          )}
+                        </td>
+
+                        {/* 등급 (선택 드롭다운 / 직접입력) */}
+                        <td className="py-3 px-2.5 space-y-1">
+                          <select
+                            value={row.grade}
+                            onChange={(e) => updateRow(row.id, { grade: e.target.value })}
+                            className={`w-full px-2.5 py-2 rounded-xl border bg-white focus:outline-none focus:border-blue-500 ${
+                              row.grade === "상관없음"
+                                ? "border-slate-200 text-slate-400"
+                                : "border-blue-200 text-slate-800 font-bold"
+                            }`}
+                          >
+                            {GRADE_OPTIONS.map((g) => (
+                              <option key={g} value={g}>
+                                {g}
+                              </option>
+                            ))}
+                          </select>
+                          {row.grade === "직접 입력" && (
+                            <input
+                              type="text"
+                              value={row.customGrade || ""}
+                              onChange={(e) => updateRow(row.id, { customGrade: e.target.value })}
+                              placeholder="등급 직접 입력"
+                              className="w-full px-2 py-1.5 rounded-lg border border-blue-300 text-[11px] focus:outline-none"
+                            />
+                          )}
+                        </td>
+
+                        {/* 보관형태 (선택 드롭다운) */}
+                        <td className="py-3 px-2.5">
+                          <select
+                            value={row.storageType}
+                            onChange={(e) => updateRow(row.id, { storageType: e.target.value })}
+                            className={`w-full px-2.5 py-2 rounded-xl border bg-white focus:outline-none focus:border-blue-500 ${
+                              row.storageType === "상관없음"
+                                ? "border-slate-200 text-slate-400"
+                                : "border-blue-200 text-slate-800 font-bold"
+                            }`}
+                          >
+                            {STORAGE_OPTIONS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        {/* 월 평균 사용량 (필수 Bold) */}
+                        <td className="py-3 px-2.5">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={row.monthlyQty}
+                              onChange={(e) => updateRow(row.id, { monthlyQty: e.target.value })}
+                              placeholder="300"
+                              className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 font-mono font-black text-right text-slate-950 focus:outline-none focus:border-blue-500"
+                            />
+                            <select
+                              value={row.unit}
+                              onChange={(e) =>
+                                updateRow(row.id, { unit: e.target.value as PrRow["unit"] })
+                              }
+                              className="px-2 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700"
+                            >
+                              <option value="kg">kg</option>
+                              <option value="박스">박스</option>
+                              <option value="팩">팩</option>
+                            </select>
+                          </div>
+                        </td>
+
+                        {/* 삭제 */}
+                        <td className="py-3 px-2 text-center">
+                          <button
+                            type="button"
+                            disabled={rows.length <= 1}
+                            onClick={() => removeRow(row.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition cursor-pointer"
+                            aria-label="행 삭제"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* ================= 문서 하단 핵심 필수 옵션 2종 (화이트보드 반영) ================= */}
+            <div className="bg-slate-50 border-t-2 border-slate-200 p-6 sm:p-8 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* 1. 견적 허용 기간 */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-2xs">
+                  <p className="text-[11px] font-bold text-rose-500 flex items-center gap-1">
+                    <Info className="w-3.5 h-3.5 shrink-0" />
+                    <span>Supplier의 견적 제안을 언제까지 허용하실지 결정하는 기간이에요</span>
+                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="text-sm font-black text-slate-950 flex items-center gap-1.5 shrink-0">
+                      <Clock className="w-4 h-4 text-blue-600" />
+                      <span>견적 허용 기간</span>
+                    </label>
+                    <select
+                      value={quoteAcceptPeriod}
+                      onChange={(e) => setQuoteAcceptPeriod(e.target.value)}
+                      className="flex-1 max-w-[210px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-800 focus:outline-none focus:border-blue-500"
+                    >
+                      {QUOTE_ACCEPT_OPTIONS.map((opt) => (
+                        <option key={opt.label} value={opt.label}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* 2. 최소 유효 기간 */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-2xs">
+                  <p className="text-[11px] font-bold text-rose-500 flex items-center gap-1">
+                    <Info className="w-3.5 h-3.5 shrink-0" />
+                    <span>받게 될 견적의 단가가 유효한 최소 기간을 의미해요 (단가 분쟁 방지)</span>
+                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="text-sm font-black text-slate-950 flex items-center gap-1.5 shrink-0">
+                      <Calendar className="w-4 h-4 text-blue-600" />
+                      <span>최소 유효 기간</span>
+                    </label>
+                    <select
+                      value={minValidPeriod}
+                      onChange={(e) => setMinValidPeriod(e.target.value)}
+                      className="flex-1 max-w-[230px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-800 focus:outline-none focus:border-blue-500"
+                    >
+                      {MIN_VALID_OPTIONS.map((opt) => (
+                        <option key={opt.label} value={opt.label}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT 3 cols: 공급사(Seller)가 채워 넣게 될 [견적 단가] 공란 영역 (화이트보드 우측 영역 반영) */}
+          <div className="xl:col-span-3 bg-slate-900 text-white rounded-3xl border-2 border-dashed border-slate-700 p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-4">
+              <div className="space-y-1.5 border-b border-slate-800 pb-4">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-black">
+                  SUPPLIER 제안 영역
+                </span>
+                <h3 className="text-lg font-black text-white">견적 단가 (공급사 기입란)</h3>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  구매요청서(PR)를 발송하면 유통사(Seller)들이 각 품목 우측에{" "}
+                  <strong className="text-emerald-300">견적 단가</strong>를 채워 역제안합니다.
+                </p>
+              </div>
+
+              {/* 각 PR 행과 1:1 매칭되는 공급사 견적 단가 슬롯 */}
+              <div className="space-y-3">
+                {rows.map((row, idx) => (
+                  <div
+                    key={`price-slot-${row.id}`}
+                    className="p-3.5 rounded-2xl bg-slate-800/80 border border-dashed border-slate-600 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-200 truncate">
+                        {idx + 1}. {row.itemName || "품목 미입력"}
+                      </span>
+                      <span className="font-mono text-blue-300 font-bold shrink-0">
+                        {row.monthlyQty || "0"}
+                        {row.unit}
+                      </span>
+                    </div>
+                    <div className="py-2 px-3 rounded-xl bg-slate-950/70 border border-slate-700 text-center text-xs font-extrabold text-emerald-400/80">
+                      견적 단가 (원/{row.unit}) · 셀러 입력 예정
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-blue-950/70 border border-blue-800/70 text-[11px] text-blue-200 space-y-1">
+              <p className="font-extrabold text-white">💡 자영업자 탐색 ZERO</p>
+              <p className="leading-relaxed">
+                사장님이 업체를 일일이 찾지 않아도, 이 구매요청서 1장으로 여러 도매상의 견적 단가를 한 번에 받아 비교합니다.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* =========================================================================
+            AI 추천 추가 실무 옵션 섹션 (회의록: "더 설정할 게 있을지 AI한테 물어보자" 반영)
+           ========================================================================= */}
+        <section className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-600 mb-1">
+                <Sparkles className="w-4 h-4" />
+                <span>정확한 단가 산출을 위한 추천 거래 조건 (선택)</span>
+              </div>
+              <h3 className="text-lg font-black text-slate-900">
+                추가 거래 조건 옵션 (배송 · 결제 · 가공/샘플 · 원산지)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                도매상이 정확한 납품 단가를 계산하려면 배송 횟수·결제 방식·세절 여부가 중요합니다. 미리 체크해두면 불필요한 전화 문의가 줄어듭니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            {/* 1. 희망 배송 주기 & 시간대 */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label className="font-black text-slate-900 flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-blue-600" />
+                <span>희망 배송 주기 &amp; 시간대</span>
+              </label>
+              <select
+                value={deliveryCycle}
+                onChange={(e) => setDeliveryCycle(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
+              >
+                {DELIVERY_CYCLE_OPTIONS.map((c) => (
+                  <option key={c.label} value={c.label}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={deliveryTimeSlot}
+                onChange={(e) => setDeliveryTimeSlot(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700"
+              >
+                <option value="오전 10시 전 (새벽/아침 배송)">오전 10시 전 (새벽/아침)</option>
+                <option value="오후 2시~5시 (브레이크타임)">오후 2시~5시 (브레이크타임)</option>
+                <option value="배송 시간 협의 가능">배송 시간 협의 가능</option>
+              </select>
+            </div>
+
+            {/* 2. 희망 결제 조건 */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label className="font-black text-slate-900 flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4 text-emerald-600" />
+                <span>희망 결제 조건</span>
+              </label>
+              <select
+                value={paymentTerms}
+                onChange={(e) => setPaymentTerms(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
+              >
+                <option value="셀프바이어 안심결제 (초기 3회)">셀프바이어 안심결제 (초기 3회)</option>
+                <option value="월말 정산">월말 정산 (후불)</option>
+                <option value="익월 10일 정산">익월 10일 정산</option>
+                <option value="인수 즉시 결제 (카드/계좌이체)">인수 즉시 결제 (초특가 유리)</option>
+              </select>
+              <p className="text-[10px] text-slate-500 leading-snug">
+                안심결제 또는 즉시 결제를 선택하면 공급사 특가 제안 확률이 높아집니다.
+              </p>
+            </div>
+
+            {/* 3. 원산지 선호 */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label className="font-black text-slate-900 flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-indigo-600" />
+                <span>원산지 선호 조건</span>
+              </label>
+              <select
+                value={originPreference}
+                onChange={(e) => setOriginPreference(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
+              >
+                <option value="상관없음 (단가·품질 우선)">상관없음 (단가·품질 우선)</option>
+                <option value="국내산(한우/한돈) 우선">국내산(한우/한돈) 우선</option>
+                <option value="미국산 선호">미국산 선호</option>
+                <option value="호주산 선호">호주산 선호</option>
+              </select>
+              <p className="text-[10px] text-slate-500 leading-snug">
+                대체 원산지 추천을 허용하면 원가 절감 폭이 더 커집니다.
+              </p>
+            </div>
+
+            {/* 4. 가공/세절 & 테스트 샘플 */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label className="font-black text-slate-900 flex items-center gap-1.5">
+                <Scissors className="w-4 h-4 text-amber-600" />
+                <span>가공·세절 &amp; 샘플 요청</span>
+              </label>
+              <select
+                value={processingType}
+                onChange={(e) => setProcessingType(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
+              >
+                <option value="원육(박스) 그대로 납품">원육(박스) 그대로 납품</option>
+                <option value="매장 규격 세절·손질 희망">매장 규격 세절·손질 희망</option>
+                <option value="진공 소분 포장 (1~2kg 단위)">진공 소분 포장 (1~2kg)</option>
+              </select>
+              <label className="flex items-center gap-2 cursor-pointer pt-0.5 text-[11px] font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={sampleRequested}
+                  onChange={(e) => setSampleRequested(e.target.checked)}
+                  className="w-4 h-4 rounded text-blue-600 border-slate-300"
+                />
+                <span>계약 전 샘플 육류(테스트) 선요청</span>
+              </label>
+            </div>
+          </div>
+
+          {/* 기타 요청사항 메모 */}
+          <div className="space-y-1.5 text-xs">
+            <label className="font-extrabold text-slate-700 block">
+              공급사에게 전달할 추가 요청사항 (선택)
+            </label>
+            <textarea
+              rows={2}
+              value={specialNote}
+              onChange={(e) => setSpecialNote(e.target.value)}
+              placeholder="예: 지방 손질(로스율) 균일한 원육 선호합니다. 1박스 단위 긴급 추가 발주 가능 여부도 견적에 함께 적어주세요."
+              className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500"
+            />
+          </div>
+        </section>
+
+        {/* 최종 발송 버튼 */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white rounded-3xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center gap-2.5 text-xs text-slate-600">
+            <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
+            <span>
+              제출된 구매요청서(PR)는 <strong>관리자 관제 센터</strong>와{" "}
+              <strong>권역 내 검증 공급사</strong>에 즉시 연동되어 견적 제안이 시작됩니다.
+            </span>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-base shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 transition cursor-pointer shrink-0"
+          >
+            <Send className="w-5 h-5" />
+            <span>구매요청서(PR) 최종 발송하기</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -520,7 +520,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   className="py-3.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  <span>내 식자재 견적 바구니 시작하기</span>
+                  <span>다음 · 구매 품목 설정 (화면 2) →</span>
                 </button>
               ) : (
                 <Link
@@ -528,7 +528,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   className="py-3.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-md flex items-center justify-center gap-2 transition"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  <span>구매자 대시보드 이동</span>
+                  <span>구매 품목 설정하러 가기 →</span>
                 </Link>
               )}
 

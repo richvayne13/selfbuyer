@@ -529,25 +529,41 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            {/* 조건 요약 */}
+            {/* 조건 요약 (PR 견적 허용 기간 · 최소 유효 기간 포함) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-blue-950/60 border border-blue-900/60 p-4 rounded-2xl">
               <div>
-                <span className="text-blue-300 block">배송 권역</span>
-                <span className="font-bold text-white">{activeRfq.region}</span>
+                <span className="text-blue-300 block">배송 권역 / 주기</span>
+                <span className="font-bold text-white">
+                  {activeRfq.region} ({activeRfq.delivery_days?.join(", ") || "월, 수, 금"})
+                </span>
               </div>
               <div>
-                <span className="text-blue-300 block">희망 계약 기간</span>
-                <span className="font-bold text-white">{activeRfq.contract_months}개월 고정단가</span>
+                <span className="text-blue-300 block">견적 허용 기간</span>
+                <span className="font-bold text-amber-300">
+                  {activeRfq.quote_accept_period || `마감 ${activeRfq.deadline?.split("T")[0]}`}
+                </span>
               </div>
               <div>
-                <span className="text-blue-300 block">정기 배송 요일</span>
-                <span className="font-bold text-blue-300">{activeRfq.delivery_days?.join(", ") || "월, 수, 금"} (새벽배송)</span>
+                <span className="text-blue-300 block">최소 유효 기간</span>
+                <span className="font-bold text-emerald-300">
+                  {activeRfq.min_valid_period || `${activeRfq.contract_months}개월 고정단가`}
+                </span>
               </div>
               <div>
-                <span className="text-blue-300 block">결제 조건</span>
-                <span className="font-bold text-white">{activeRfq.payment_terms}</span>
+                <span className="text-blue-300 block">결제 조건 / 가공·샘플</span>
+                <span className="font-bold text-white">
+                  {activeRfq.payment_terms}
+                  {activeRfq.sample_requested ? " · 샘플요청" : ""}
+                </span>
               </div>
             </div>
+
+            {activeRfq.special_note && (
+              <div className="px-4 py-2.5 rounded-xl bg-blue-950/80 border border-blue-800/80 text-xs text-blue-200">
+                <strong className="text-blue-300 mr-1.5">구매자 요청 메모:</strong>
+                {activeRfq.special_note}
+              </div>
+            )}
 
             {/* 요청 품목 리스트 */}
             <div>
@@ -556,17 +572,22 @@ export default function AdminDashboardPage() {
               </h5>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {(activeRfq.rfq_items || []).map((it) => (
-                  <div key={it.id} className="p-3 rounded-xl border border-blue-800/80 bg-blue-950/50 shadow-xs">
+                  <div key={it.id} className="p-3 rounded-xl border border-blue-800/80 bg-blue-950/50 shadow-xs space-y-1">
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-900/80 text-blue-300 font-bold">
                       {it.standard_items?.category || "식자재"}
                     </span>
-                    <p className="text-xs font-black text-white mt-1 truncate">
+                    <p className="text-xs font-black text-white truncate">
                       {it.standard_items?.item_name}
                     </p>
-                    <div className="flex justify-between items-center text-[11px] text-blue-200 mt-1">
+                    {(it.brand || it.grade || it.storage_type) && (
+                      <p className="text-[10px] text-blue-300/90 truncate">
+                        {it.brand || "상관없음"} · {it.grade || "상관없음"} · {it.storage_type || "상관없음"}
+                      </p>
+                    )}
+                    <div className="flex justify-between items-center text-[11px] text-blue-200 pt-0.5">
                       <span>월 {formatNumber(it.monthly_qty)}{it.standard_items?.base_unit || "kg"}</span>
                       <span className="font-bold text-blue-400">
-                        {it.current_unit_price ? `${formatPrice(it.current_unit_price)}/${it.standard_items?.base_unit || "kg"}` : "-"}
+                        {it.current_unit_price ? `${formatPrice(it.current_unit_price)}/${it.standard_items?.base_unit || "kg"}` : "견적 대기"}
                       </span>
                     </div>
                   </div>
