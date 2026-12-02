@@ -11,6 +11,9 @@ import {
   SelectedPurchaseItem,
 } from "@/components/buyer/BuyerItemSelection";
 import { BuyerPurchaseRequest } from "@/components/buyer/BuyerPurchaseRequest";
+import { BuyerSellerExposureView } from "@/components/buyer/BuyerSellerExposureView";
+import { BuyerOptimalQuoteView } from "@/components/buyer/BuyerOptimalQuoteView";
+import { UnifiedRfq } from "@/lib/unified-rfq-store";
 import {
   Search,
   Sparkles,
@@ -34,6 +37,8 @@ import {
   ShoppingBag,
   ClipboardList,
   FileText,
+  Eye,
+  Award,
 } from "lucide-react";
 
 // 육류/축산 전용 카테고리 (우육/소고기, 돈육, 가공육 등)
@@ -106,9 +111,12 @@ interface BuyerMainPageProps {
 export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
   const router = useRouter();
   const { currentUser } = useRole();
-  // 구매자 3단계 흐름: 화면 1(회원가입/배지) -> 화면 2(카테고리·품목 설정) -> 화면 3(구매요청서 PR)
-  const [buyerStage, setBuyerStage] = useState<"signup" | "items" | "pr" | "dashboard">("signup");
+  // 구매자 5단계 완결 흐름: 1(회원가입/배지) -> 2(품목 설정) -> 3(구매요청서 PR) -> 4(셀러 노출 현황) -> 5(최적 견적·확정)
+  const [buyerStage, setBuyerStage] = useState<
+    "signup" | "items" | "pr" | "seller-preview" | "optimal-quote" | "dashboard"
+  >("signup");
   const [selectedPrItems, setSelectedPrItems] = useState<SelectedPurchaseItem[]>([]);
+  const [submittedPrRfq, setSubmittedPrRfq] = useState<UnifiedRfq | null>(null);
   const [selectedRegion, setSelectedRegion] = useState("서울 종로구");
   const [searchWord, setSearchWord] = useState("");
   const [activeTab, setActiveTab] = useState<"compare" | "regular">("compare");
@@ -160,8 +168,8 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
             <span className="p-1 bg-blue-500 rounded-lg text-white font-bold text-sm">🏪</span>
             <span className="font-extrabold text-blue-300">[셀프바이어 BUYER]</span>
 
-            {/* 구매자 1 -> 2 -> 3 공식 화면 흐름 스위치 */}
-            <div className="inline-flex items-center rounded-xl bg-slate-800/90 p-0.5 border border-slate-700 flex-wrap justify-center">
+            {/* 구매자 1 -> 2 -> 3 -> 4 -> 5 완결 화면 흐름 스위치 */}
+            <div className="inline-flex items-center rounded-xl bg-slate-800/90 p-0.5 border border-slate-700 flex-wrap justify-center gap-0.5">
               <button
                 type="button"
                 onClick={() => setBuyerStage("signup")}
@@ -172,7 +180,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                <span>화면 1 · 회원가입/배지</span>
+                <span>1. 가입/배지</span>
               </button>
               <button
                 type="button"
@@ -184,7 +192,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
                 }`}
               >
                 <ClipboardList className="w-3.5 h-3.5" />
-                <span>화면 2 · 품목 설정</span>
+                <span>2. 품목 설정</span>
               </button>
               <button
                 type="button"
@@ -196,19 +204,43 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>화면 3 · 구매요청서(PR)</span>
+                <span>3. 구매요청서</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuyerStage("seller-preview")}
+                className={`px-2.5 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "seller-preview"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>4. 셀러 노출</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuyerStage("optimal-quote")}
+                className={`px-2.5 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "optimal-quote"
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>5. 최적 견적</span>
               </button>
               <button
                 type="button"
                 onClick={() => setBuyerStage("dashboard")}
-                className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
+                className={`px-2 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
                   buyerStage === "dashboard"
                     ? "bg-slate-600 text-white shadow-xs"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>기존 대시보드</span>
+                <ShoppingBag className="w-3 h-3" />
+                <span>기존</span>
               </button>
             </div>
           </div>
@@ -221,14 +253,14 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
                 onClick={() => onSwitchView("supplier")}
                 className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg shadow transition flex items-center gap-1 shrink-0 cursor-pointer"
               >
-                <Briefcase className="w-3.5 h-3.5" /> 👔 유통사(판매자) 화면 보기
+                <Briefcase className="w-3.5 h-3.5" /> 👔 유통사(판매자) 화면
               </button>
             ) : (
               <Link
                 href="/supplier"
                 className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg shadow transition flex items-center gap-1 shrink-0"
               >
-                <Briefcase className="w-3.5 h-3.5" /> 👔 유통사(판매자) 화면 보기
+                <Briefcase className="w-3.5 h-3.5" /> 👔 유통사(판매자) 화면
               </Link>
             )}
 
@@ -236,25 +268,8 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
               href="/admin/members"
               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg shadow transition flex items-center gap-1 shrink-0"
             >
-              <ShieldCheck className="w-3.5 h-3.5" /> 관리자 백데이터 명부
+              <ShieldCheck className="w-3.5 h-3.5" /> 관리자 백데이터
             </Link>
-
-            {onSwitchView ? (
-              <button
-                type="button"
-                onClick={() => onSwitchView("service")}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 font-semibold rounded-lg border border-slate-700 transition shrink-0 cursor-pointer"
-              >
-                서비스소개 보기
-              </button>
-            ) : (
-              <Link
-                href="/#service"
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 font-semibold rounded-lg border border-slate-700 transition shrink-0"
-              >
-                서비스소개 보기
-              </Link>
-            )}
           </div>
         </div>
       </div>
@@ -297,8 +312,51 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }
           }}
+          onProceedToSellerPreview={(rfq) => {
+            setSubmittedPrRfq(rfq);
+            setBuyerStage("seller-preview");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
           onGoToDashboard={() => {
             setBuyerStage("dashboard");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        />
+      ) : buyerStage === "seller-preview" ? (
+        /* 구매자 화면 4: 공급사(Seller) 화면에 노출되는 내 매장 현황 */
+        <BuyerSellerExposureView
+          submittedRfq={submittedPrRfq}
+          selectedItems={selectedPrItems}
+          onBackToPR={() => {
+            setBuyerStage("pr");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+          onProceedToOptimalQuote={() => {
+            setBuyerStage("optimal-quote");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        />
+      ) : buyerStage === "optimal-quote" ? (
+        /* 구매자 화면 5: 도착한 견적 최적안 정리 & 거래처 확정 */
+        <BuyerOptimalQuoteView
+          submittedRfq={submittedPrRfq}
+          selectedItems={selectedPrItems}
+          onBackToSellerPreview={() => {
+            setBuyerStage("seller-preview");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+          onRestartFlow={() => {
+            setBuyerStage("signup");
             if (typeof window !== "undefined") {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }

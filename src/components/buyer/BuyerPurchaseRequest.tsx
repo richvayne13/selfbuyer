@@ -91,12 +91,14 @@ interface BuyerPurchaseRequestProps {
   selectedItems: SelectedPurchaseItem[];
   onBackToItems: () => void;
   onGoToDashboard?: () => void;
+  onProceedToSellerPreview?: (rfq: UnifiedRfq) => void;
 }
 
 export function BuyerPurchaseRequest({
   selectedItems,
   onBackToItems,
   onGoToDashboard,
+  onProceedToSellerPreview,
 }: BuyerPurchaseRequestProps) {
   const { currentUser } = useRole();
 
@@ -364,38 +366,50 @@ export function BuyerPurchaseRequest({
             </div>
 
             {/* 다음 이동 버튼 */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Link
-                href="/admin"
-                className="py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>관리자 관제 피드 확인</span>
-              </Link>
-              <Link
-                href="/supplier/rfqs"
-                className="py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 transition"
-              >
-                <Briefcase className="w-4 h-4 text-emerald-400" />
-                <span>공급사 견적 공고함 보기</span>
-              </Link>
-              {onGoToDashboard ? (
+            <div className="space-y-3">
+              {onProceedToSellerPreview && (
                 <button
                   type="button"
-                  onClick={onGoToDashboard}
-                  className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
+                  onClick={() => onProceedToSellerPreview(submittedRfq)}
+                  className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  기존 바구니·대시보드 보기
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setSubmittedRfq(null)}
-                  className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
-                >
-                  새 구매요청서 작성
+                  <span>화면 4 · 셀러들에게 노출되는 내 매장 현황 보기 →</span>
                 </button>
               )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Link
+                  href="/admin"
+                  className="py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-blue-300" />
+                  <span>관리자 관제 피드 확인</span>
+                </Link>
+                <Link
+                  href="/supplier/rfqs"
+                  className="py-3 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-black text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Briefcase className="w-4 h-4 text-emerald-600" />
+                  <span>공급사 견적 공고함 보기</span>
+                </Link>
+                {onGoToDashboard ? (
+                  <button
+                    type="button"
+                    onClick={onGoToDashboard}
+                    className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
+                  >
+                    기존 바구니·대시보드 보기
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSubmittedRfq(null)}
+                    className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition"
+                  >
+                    새 구매요청서 작성
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
