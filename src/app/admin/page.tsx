@@ -5,7 +5,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { getUnifiedRfqs, UnifiedRfq } from "@/lib/unified-rfq-store";
-import { getRegisteredUsers } from "@/lib/auth-storage";
+import { getMembersRegistry, getRevenueTierStyle } from "@/lib/auth-storage";
+import { MemberRecord } from "@/types/database";
 import {
   ShieldCheck,
   Building2,
@@ -27,12 +28,15 @@ import {
   Layers,
   ChevronRight,
   UserCheck,
+  Award,
+  Flame,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
   const supabase = useMemo(() => createClient(), []);
   const [rfqs, setRfqs] = useState<UnifiedRfq[]>([]);
   const [selectedRfqId, setSelectedRfqId] = useState<string>("");
+  const [buyerMembers, setBuyerMembers] = useState<MemberRecord[]>([]);
   const [registeredUsersCount, setRegisteredUsersCount] = useState({ restaurants: 1, suppliers: 2 });
   const [loading, setLoading] = useState(false);
 
@@ -44,10 +48,11 @@ export default function AdminDashboardPage() {
       setSelectedRfqId(list[0].id);
     }
 
-    const users = getRegisteredUsers();
-    const restaurants = users.filter((u) => u.role === "RESTAURANT").length;
-    const suppliers = users.filter((u) => u.role === "SUPPLIER").length;
-    setRegisteredUsersCount({ restaurants, suppliers });
+    const allMembers = getMembersRegistry();
+    const restaurantsList = allMembers.filter((u) => u.role === "RESTAURANT");
+    const suppliersCount = allMembers.filter((u) => u.role === "SUPPLIER").length;
+    setBuyerMembers(restaurantsList);
+    setRegisteredUsersCount({ restaurants: restaurantsList.length, suppliers: suppliersCount });
 
     setTimeout(() => {
       setLoading(false);
@@ -57,19 +62,21 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     loadData();
 
-    // 실시간 커뮤니티 동기화 리스너: A구매자 공고 등록 또는 판매자 투찰 시 즉시 새로고침
+    // 실시간 커뮤니티 동기화 리스너: 구매자 가입/공고 등록 또는 판매자 투찰 시 즉시 새로고침
     const handleSync = () => {
       loadData();
     };
 
     if (typeof window !== "undefined") {
       window.addEventListener("selfbuyer:rfq_updated", handleSync);
+      window.addEventListener("selfbuyer:member_updated", handleSync);
       window.addEventListener("storage", handleSync);
     }
 
     return () => {
       if (typeof window !== "undefined") {
         window.removeEventListener("selfbuyer:rfq_updated", handleSync);
+        window.removeEventListener("selfbuyer:member_updated", handleSync);
         window.removeEventListener("storage", handleSync);
       }
     };
@@ -335,6 +342,111 @@ export default function AdminDashboardPage() {
               </Link>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* 3-B. 구매자 회원가입 신뢰 배지 백데이터 실시간 수신 현황 */}
+      <div className="bg-[#0b2240] rounded-3xl border border-blue-800 p-6 shadow-lg space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blue-800/80 pb-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-300 mb-1">
+              <Award className="w-4 h-4" />
+              <span>BUYER TRUST BADGE BACK-DATA</span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-white">
+              구매자 회원가입 신뢰 배지 백데이터 실시간 현황 ({registeredUsersCount.restaurants}개 매장)
+            </h3>
+            <p className="text-xs text-blue-200 mt-0.5">
+              구매자 첫화면 회원가입 시 입력된 업력·네이버 플레이스 리뷰·5억 단위 매출 구간·안심결제(3회) 백데이터가 자동 적재됩니다.
+            </p>
+          </div>
+          <Link
+            href="/admin/members"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition shrink-0 self-start sm:self-auto"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>전체 백데이터 검수 &amp; 엑셀</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {buyerMembers.slice(0, 6).map((buyer) => {
+            const revStyle = getRevenueTierStyle(buyer.last_year_revenue_tier);
+            return (
+              <div
+                key={buyer.id}
+                className="p-4 rounded-2xl bg-blue-950/70 border border-blue-800/80 hover:border-blue-500/70 transition space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-black text-sm text-white">{buyer.company_name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-400/30 font-bold">
+                        {buyer.tax_type || "일반과세자"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-blue-300 mt-0.5 font-mono">
+                      {buyer.business_number} · 대표 {buyer.representative}
+                    </p>
+                  </div>
+                  <span className="text-[10px] text-blue-400 font-mono">
+                    {buyer.created_at?.split("T")[0]}
+                  </span>
+                </div>
+
+                {/* 4대 배지 백데이터 요약 */}
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-2 rounded-xl bg-slate-900/60 border border-blue-900/60">
+                    <span className="text-blue-400 block text-[10px]">① 영업 업력</span>
+                    <span className="font-bold text-white">
+                      영업 {buyer.operating_years || 1}년차 ({buyer.opening_date || "-"})
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-900/60 border border-blue-900/60">
+                    <span className="text-pink-300 block text-[10px]">② 네이버 리뷰</span>
+                    <span className="font-bold text-white flex items-center gap-1">
+                      {(buyer.naver_review_count || 0).toLocaleString()}개
+                      {buyer.is_active_store_badge && (
+                        <Flame className="w-3 h-3 text-pink-400" />
+                      )}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-900/60 border border-blue-900/60">
+                    <span className="text-indigo-300 block text-[10px]">③ 작년 매출(5억)</span>
+                    <span className="font-bold text-white">
+                      {buyer.last_year_revenue_tier || "미기재"}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-900/60 border border-blue-900/60">
+                    <span className="text-emerald-300 block text-[10px]">④ 안심결제(3회)</span>
+                    <span className="font-bold text-emerald-300">
+                      {buyer.is_safe_pay_certified
+                        ? `인증완료 (${buyer.safe_pay_tx_count}/3)`
+                        : buyer.safe_pay_opt_in
+                          ? `진행중 (${buyer.safe_pay_tx_count || 0}/3)`
+                          : "미신청"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {(buyer.earned_badges || []).map((b) => (
+                    <span
+                      key={b}
+                      className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${
+                        b.includes("매출")
+                          ? revStyle.badgeClass
+                          : "bg-blue-500/20 text-blue-200 border-blue-400/30"
+                      }`}
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

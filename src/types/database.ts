@@ -135,6 +135,22 @@ export interface InvoiceAudit {
 
 export type MemberStatus = "ACTIVE" | "PENDING" | "SUSPENDED";
 
+export type RevenueTier =
+  | "5억 미만"
+  | "5억 ~ 10억"
+  | "10억 ~ 15억"
+  | "15억 ~ 20억"
+  | "20억 이상";
+
+export type TaxType = "일반과세자" | "간이과세자" | "법인사업자";
+
+export interface BuyerBadgeExposure {
+  operating_years: boolean;
+  active_store: boolean;
+  revenue_tier: boolean;
+  safe_pay: boolean;
+}
+
 export interface MemberRecord {
   id: string;
   role: UserRole;
@@ -145,12 +161,31 @@ export interface MemberRecord {
   phone: string;
   address: string;
   region: string;
-  
-  // 구매자(외식업 매장 사장님) 전용 필드
+
+  // 구매자(외식업 매장 사장님) 전용 기본 필드
   cuisine_category?: string;
   monthly_spend?: string;
   payment_terms?: string;
-  
+
+  // 구매자 신뢰 배지 & 검증 백데이터 필드
+  tax_type?: TaxType;
+  business_verified?: boolean;
+  business_doc_name?: string;
+  account_verified?: boolean;
+  bank_name?: string;
+  opening_date?: string; // YYYY-MM-DD
+  operating_years?: number; // 영업 X년차
+  naver_place_url?: string;
+  naver_review_count?: number; // 3,000개 이상 시 활성화 매장 배지
+  is_active_store_badge?: boolean;
+  last_year_revenue_tier?: RevenueTier; // 5억 단위 구간
+  revenue_doc_name?: string;
+  safe_pay_opt_in?: boolean; // 신규 바이어 안심결제(첫 3회) 신청 여부
+  safe_pay_tx_count?: number; // 안심결제 완료 거래 횟수 (3회 이상 인증)
+  is_safe_pay_certified?: boolean;
+  badge_exposure?: BuyerBadgeExposure;
+  earned_badges?: string[];
+
   // 공급사(납품 유통업체) 전용 필드
   supply_categories?: string[];
   delivery_regions?: string[];
@@ -158,7 +193,7 @@ export interface MemberRecord {
   moq_amount?: number;
   trust_score?: number;
   is_haccp?: boolean;
-  
+
   status: MemberStatus;
   created_at: string;
   updated_at?: string;

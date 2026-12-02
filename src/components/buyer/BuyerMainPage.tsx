@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
 import { BuyerHomeDashboard } from "@/components/buyer/BuyerHomeDashboard";
+import { BuyerOnboardingSignup } from "@/components/buyer/BuyerOnboardingSignup";
 import {
   Search,
   Sparkles,
@@ -24,6 +25,8 @@ import {
   Store,
   Briefcase,
   Layers,
+  UserPlus,
+  ShoppingBag,
 } from "lucide-react";
 
 // 육류/축산 전용 카테고리 (우육/소고기, 돈육, 가공육 등)
@@ -96,6 +99,8 @@ interface BuyerMainPageProps {
 export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
   const router = useRouter();
   const { currentUser } = useRole();
+  // 구매자 첫 화면 기본값: 회원가입 & 신뢰 배지 수집 화면 (바구니는 Step 2 탭/가입 후 진입)
+  const [buyerStage, setBuyerStage] = useState<"signup" | "dashboard">("signup");
   const [selectedRegion, setSelectedRegion] = useState("서울 종로구");
   const [searchWord, setSearchWord] = useState("");
   const [activeTab, setActiveTab] = useState<"compare" | "regular">("compare");
@@ -140,24 +145,49 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
 
   return (
     <div className="min-h-screen bg-white">
-      {/* 🌟 구매자 모드 상단 알림 및 뷰 전환 바 */}
+      {/* 🌟 구매자 모드 상단 알림 및 단계 전환 바 */}
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white py-3 px-4 border-b border-blue-800/40 shadow-md sticky top-16 sm:top-20 z-40">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="p-1 bg-blue-500 rounded-lg text-white font-bold text-sm">🥩</span>
-            <div>
-              <span className="font-extrabold text-blue-400 mr-2">[셀프바이어 BUYER 구매자 모드]</span>
-              <span className="text-slate-200">
-                거래처 발굴부터, 견적 비교까지 · 살롱순라 구매자 × 마장동 벨엘미트 실시간 연동
-              </span>
+        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 flex-wrap justify-center lg:justify-start">
+            <span className="p-1 bg-blue-500 rounded-lg text-white font-bold text-sm">🏪</span>
+            <span className="font-extrabold text-blue-300">[셀프바이어 BUYER]</span>
+
+            {/* 구매자 내부 단계 스위치: 1. 회원가입 & 배지 등록(기본 첫화면) / 2. 견적 바구니·대시보드 */}
+            <div className="inline-flex items-center rounded-xl bg-slate-800/90 p-0.5 border border-slate-700">
+              <button
+                type="button"
+                onClick={() => setBuyerStage("signup")}
+                className={`px-3 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "signup"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>1. 회원가입 &amp; 신뢰 배지</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuyerStage("dashboard")}
+                className={`px-3 py-1 rounded-lg font-extrabold transition flex items-center gap-1 cursor-pointer ${
+                  buyerStage === "dashboard"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>2. 견적 바구니·대시보드</span>
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+
+          <div className="flex items-center gap-2 flex-wrap justify-center">
             {/* 판매자 화면 즉시 전환 버튼 */}
             {onSwitchView ? (
               <button
+                type="button"
                 onClick={() => onSwitchView("supplier")}
-                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg shadow transition flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg shadow transition flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <Briefcase className="w-3.5 h-3.5" /> 👔 유통사(판매자) 화면 보기
               </button>
@@ -170,10 +200,18 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
               </Link>
             )}
 
+            <Link
+              href="/admin/members"
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg shadow transition flex items-center gap-1 shrink-0"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> 관리자 백데이터 명부
+            </Link>
+
             {onSwitchView ? (
               <button
+                type="button"
                 onClick={() => onSwitchView("service")}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 font-semibold rounded-lg border border-slate-700 transition shrink-0"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 font-semibold rounded-lg border border-slate-700 transition shrink-0 cursor-pointer"
               >
                 서비스소개 보기
               </button>
@@ -185,19 +223,24 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
                 서비스소개 보기
               </Link>
             )}
-
-            <Link
-              href="/prototypes"
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg shadow transition flex items-center gap-1 shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> 🎨 도안 20선
-            </Link>
           </div>
         </div>
       </div>
 
-      {/* 🚀 살롱순라 맞춤 구매자 대시보드 (원클릭 발주 + OCR 명세서 감시 + 마장동 실시간 시세) */}
-      <BuyerHomeDashboard />
+      {/* 구매자 첫 화면: 회원가입 & 신뢰 배지 등록 */}
+      {buyerStage === "signup" ? (
+        <BuyerOnboardingSignup
+          onCompleteToDashboard={() => {
+            setBuyerStage("dashboard");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        />
+      ) : (
+        <>
+          {/* 🚀 살롱순라 맞춤 구매자 대시보드 (원클릭 발주 + OCR 명세서 감시 + 마장동 실시간 시세) */}
+          <BuyerHomeDashboard />
 
       {/* 구분선 */}
       <div className="max-w-7xl mx-auto px-4 my-8">
@@ -615,6 +658,8 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
           ))}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,12 @@
 "use client";
 
-import { UserRole, MemberRecord } from "@/types/database";
+import {
+  UserRole,
+  MemberRecord,
+  RevenueTier,
+  TaxType,
+  BuyerBadgeExposure,
+} from "@/types/database";
 
 export interface UserAccount {
   id: string;
@@ -19,6 +25,23 @@ export interface UserAccount {
   cuisine?: string; // 업태 (구매자)
   monthlySpend?: string; // 월 식자재 매입액 (구매자)
   paymentTerms?: string; // 결제 방식
+  // 구매자 신뢰 배지 및 검증 백데이터
+  taxType?: TaxType;
+  businessVerified?: boolean;
+  businessDocName?: string;
+  accountVerified?: boolean;
+  bankName?: string;
+  openingDate?: string; // YYYY-MM-DD
+  operatingYears?: number; // 영업 X년차
+  naverPlaceUrl?: string;
+  naverReviewCount?: number; // 3,000개 이상 시 활성화 매장 배지
+  lastYearRevenueTier?: RevenueTier; // 5억 단위 매출 구간
+  revenueDocName?: string;
+  safePayOptIn?: boolean; // 신규 바이어 안심결제(첫 3회) 신청 여부
+  safePayTxCount?: number; // 플랫폼 안심결제 누적 거래 횟수 (3회 이상 인증)
+  badgeExposure?: BuyerBadgeExposure;
+  earnedBadges?: string[];
+  // 공급사 전용
   trucks?: number; // 냉장/냉동 탑차 보유 수
   moq?: string; // 최소주문금액
   moqAmount?: number; // 최소주문금액(숫자)
@@ -26,6 +49,104 @@ export interface UserAccount {
   isHaccp?: boolean; // HACCP 인증
   status?: "ACTIVE" | "PENDING" | "SUSPENDED";
   createdAt: string;
+}
+
+export const REVENUE_TIERS: {
+  value: RevenueTier;
+  shortLabel: string;
+  badgeClass: string;
+  dotClass: string;
+  activeCardClass: string;
+  desc: string;
+}[] = [
+  {
+    value: "5억 미만",
+    shortLabel: "5억 미만",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+    dotClass: "bg-slate-500",
+    activeCardClass: "border-slate-500 bg-slate-50 ring-2 ring-slate-200",
+    desc: "초기·소규모 안정 매장",
+  },
+  {
+    value: "5억 ~ 10억",
+    shortLabel: "5억~10억",
+    badgeClass: "bg-sky-50 text-sky-700 border-sky-300",
+    dotClass: "bg-sky-500",
+    activeCardClass: "border-sky-500 bg-sky-50/70 ring-2 ring-sky-200",
+    desc: "중견 외식 매장 구간",
+  },
+  {
+    value: "10억 ~ 15억",
+    shortLabel: "10억~15억",
+    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-300",
+    dotClass: "bg-indigo-600",
+    activeCardClass: "border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-200",
+    desc: "우수 매출 검증 구간",
+  },
+  {
+    value: "15억 ~ 20억",
+    shortLabel: "15억~20억",
+    badgeClass: "bg-purple-50 text-purple-700 border-purple-300",
+    dotClass: "bg-purple-600",
+    activeCardClass: "border-purple-500 bg-purple-50/70 ring-2 ring-purple-200",
+    desc: "고매출 대형 매장 구간",
+  },
+  {
+    value: "20억 이상",
+    shortLabel: "20억 이상",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-300",
+    dotClass: "bg-amber-500",
+    activeCardClass: "border-amber-500 bg-amber-50/70 ring-2 ring-amber-200",
+    desc: "최상위 VIP·다점포 구간",
+  },
+];
+
+export function getRevenueTierStyle(tier?: RevenueTier) {
+  return REVENUE_TIERS.find((t) => t.value === tier) || REVENUE_TIERS[0];
+}
+
+export function calculateOperatingYears(openingDate?: string): number {
+  if (!openingDate) return 1;
+  const parsed = new Date(openingDate);
+  if (isNaN(parsed.getTime())) return 1;
+  const now = new Date();
+  const diffYears = now.getFullYear() - parsed.getFullYear();
+  return Math.max(1, diffYears + 1);
+}
+
+export function computeBuyerEarnedBadges(data: {
+  operatingYears?: number;
+  naverReviewCount?: number;
+  lastYearRevenueTier?: RevenueTier;
+  safePayOptIn?: boolean;
+  safePayTxCount?: number;
+  badgeExposure?: BuyerBadgeExposure;
+}): string[] {
+  const badges: string[] = [];
+  const exp = data.badgeExposure || {
+    operating_years: true,
+    active_store: true,
+    revenue_tier: true,
+    safe_pay: true,
+  };
+
+  if (exp.operating_years && data.operatingYears && data.operatingYears >= 1) {
+    badges.push(`영업 ${data.operatingYears}년차`);
+  }
+  if (exp.active_store && (data.naverReviewCount || 0) >= 3000) {
+    badges.push("활성화 매장");
+  }
+  if (exp.revenue_tier && data.lastYearRevenueTier) {
+    badges.push(`매출 ${data.lastYearRevenueTier}`);
+  }
+  if (exp.safe_pay) {
+    if ((data.safePayTxCount || 0) >= 3) {
+      badges.push("셀프바이어 안심결제 인증");
+    } else if (data.safePayOptIn) {
+      badges.push(`안심결제 진행 (${data.safePayTxCount || 0}/3회)`);
+    }
+  }
+  return badges;
 }
 
 const STORAGE_USERS_KEY = "bidplate_registered_users_v3";
@@ -70,6 +191,26 @@ export const DEFAULT_ACCOUNTS: UserAccount[] = [
     paymentTerms: "월말정산",
     categories: ["육류 (소고기/돼지고기)", "식음료/치즈"],
     regions: ["서울 종로/중구 (익선동)"],
+    taxType: "일반과세자",
+    businessVerified: true,
+    businessDocName: "살롱순라_사업자등록증.pdf",
+    accountVerified: true,
+    bankName: "KB국민은행",
+    openingDate: "2021-03-15",
+    operatingYears: 6,
+    naverPlaceUrl: "https://map.naver.com/p/entry/place/salonsoonra",
+    naverReviewCount: 3840,
+    lastYearRevenueTier: "10억 ~ 15억",
+    revenueDocName: "부가세_과세표준증명원_2025.pdf",
+    safePayOptIn: true,
+    safePayTxCount: 3,
+    badgeExposure: {
+      operating_years: true,
+      active_store: true,
+      revenue_tier: true,
+      safe_pay: true,
+    },
+    earnedBadges: ["영업 6년차", "활성화 매장", "매출 10억 ~ 15억", "셀프바이어 안심결제 인증"],
     status: "ACTIVE",
     createdAt: "2026-01-01",
   },
@@ -90,6 +231,26 @@ export const DEFAULT_ACCOUNTS: UserAccount[] = [
     paymentTerms: "카드결제",
     categories: ["국내산 한돈/생삼겹", "채소/야채류"],
     regions: ["서울 강남/서초/송파"],
+    taxType: "일반과세자",
+    businessVerified: true,
+    businessDocName: "행복한고깃집_사업자등록증.pdf",
+    accountVerified: true,
+    bankName: "신한은행",
+    openingDate: "2019-06-01",
+    operatingYears: 8,
+    naverPlaceUrl: "https://map.naver.com/p/entry/place/haengbokbbq",
+    naverReviewCount: 4520,
+    lastYearRevenueTier: "15억 ~ 20억",
+    revenueDocName: "부가세_과세표준증명원_2025.pdf",
+    safePayOptIn: true,
+    safePayTxCount: 4,
+    badgeExposure: {
+      operating_years: true,
+      active_store: true,
+      revenue_tier: true,
+      safe_pay: true,
+    },
+    earnedBadges: ["영업 8년차", "활성화 매장", "매출 15억 ~ 20억", "셀프바이어 안심결제 인증"],
     status: "ACTIVE",
     createdAt: "2026-02-10",
   },
@@ -110,6 +271,26 @@ export const DEFAULT_ACCOUNTS: UserAccount[] = [
     paymentTerms: "월말정산",
     categories: ["유제품/버터/치즈", "올리브오일/파스타면"],
     regions: ["서울 종로/중구"],
+    taxType: "일반과세자",
+    businessVerified: true,
+    businessDocName: "익선비스트로_사업자등록증.pdf",
+    accountVerified: true,
+    bankName: "하나은행",
+    openingDate: "2025-04-10",
+    operatingYears: 2,
+    naverPlaceUrl: "https://map.naver.com/p/entry/place/ikseonbistro",
+    naverReviewCount: 1240,
+    lastYearRevenueTier: "5억 미만",
+    revenueDocName: "사업자등록증_자동검증",
+    safePayOptIn: true,
+    safePayTxCount: 1,
+    badgeExposure: {
+      operating_years: true,
+      active_store: true,
+      revenue_tier: false,
+      safe_pay: true,
+    },
+    earnedBadges: ["영업 2년차", "안심결제 진행 (1/3회)"],
     status: "ACTIVE",
     createdAt: "2026-02-25",
   },
@@ -212,15 +393,48 @@ export function getRegisteredUsers(): UserAccount[] {
       return DEFAULT_ACCOUNTS;
     }
     const list = JSON.parse(raw) as UserAccount[];
+    let mutated = false;
+
     // 항상 ADMIN_ACCOUNT가 최신 비밀번호(11qqaazz..)로 존재하도록 보장
     const adminIdx = list.findIndex(
       (u) => u.email.toLowerCase() === "richman2561" || u.id === "admin-richman2561"
     );
     if (adminIdx === -1) {
       list.unshift(ADMIN_ACCOUNT);
-      localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(list));
+      mutated = true;
     } else {
       list[adminIdx] = { ...list[adminIdx], ...ADMIN_ACCOUNT };
+      mutated = true;
+    }
+
+    // 기존 시드 구매자 계정에 신뢰 배지 백데이터가 비어 있으면 최신 기본값 보강
+    DEFAULT_ACCOUNTS.filter((d) => d.role === "RESTAURANT").forEach((seed) => {
+      const idx = list.findIndex((u) => u.email.toLowerCase() === seed.email.toLowerCase());
+      if (idx !== -1 && list[idx].operatingYears === undefined) {
+        list[idx] = {
+          ...seed,
+          ...list[idx],
+          taxType: list[idx].taxType ?? seed.taxType,
+          businessVerified: list[idx].businessVerified ?? seed.businessVerified,
+          businessDocName: list[idx].businessDocName ?? seed.businessDocName,
+          accountVerified: list[idx].accountVerified ?? seed.accountVerified,
+          bankName: list[idx].bankName ?? seed.bankName,
+          openingDate: list[idx].openingDate ?? seed.openingDate,
+          operatingYears: list[idx].operatingYears ?? seed.operatingYears,
+          naverPlaceUrl: list[idx].naverPlaceUrl ?? seed.naverPlaceUrl,
+          naverReviewCount: list[idx].naverReviewCount ?? seed.naverReviewCount,
+          lastYearRevenueTier: list[idx].lastYearRevenueTier ?? seed.lastYearRevenueTier,
+          revenueDocName: list[idx].revenueDocName ?? seed.revenueDocName,
+          safePayOptIn: list[idx].safePayOptIn ?? seed.safePayOptIn,
+          safePayTxCount: list[idx].safePayTxCount ?? seed.safePayTxCount,
+          badgeExposure: list[idx].badgeExposure ?? seed.badgeExposure,
+          earnedBadges: list[idx].earnedBadges ?? seed.earnedBadges,
+        };
+        mutated = true;
+      }
+    });
+
+    if (mutated) {
       localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(list));
     }
     return list;
@@ -264,8 +478,27 @@ export function registerUser(
   // 고유 세션 토큰 생성
   const { sessionToken } = registerActiveSession(inputEmail);
 
+  const operatingYears =
+    data.operatingYears ??
+    (data.openingDate ? calculateOperatingYears(data.openingDate) : undefined);
+
+  const computedBadges =
+    data.role === "RESTAURANT"
+      ? data.earnedBadges ||
+        computeBuyerEarnedBadges({
+          operatingYears,
+          naverReviewCount: data.naverReviewCount,
+          lastYearRevenueTier: data.lastYearRevenueTier,
+          safePayOptIn: data.safePayOptIn,
+          safePayTxCount: data.safePayTxCount,
+          badgeExposure: data.badgeExposure,
+        })
+      : data.earnedBadges;
+
   const newAccount: UserAccount & { sessionToken?: string } = {
     ...data,
+    operatingYears,
+    earnedBadges: computedBadges,
     id: "usr-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 7),
     email: inputEmail,
     password: inputPassword,
@@ -276,6 +509,7 @@ export function registerUser(
   const updated = [newAccount, ...users];
   try {
     localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new Event("selfbuyer:member_updated"));
   } catch (e) {
     console.error("Failed to save registered user:", e);
   }
@@ -284,6 +518,45 @@ export function registerUser(
   setCurrentSession(newAccount);
 
   return { success: true, user: newAccount };
+}
+
+export function updateMemberBackData(
+  memberIdOrEmail: string,
+  patch: Partial<UserAccount>
+): UserAccount | null {
+  if (typeof window === "undefined") return null;
+  const users = getRegisteredUsers();
+  const idx = users.findIndex(
+    (u) =>
+      u.id === memberIdOrEmail ||
+      u.email.toLowerCase() === memberIdOrEmail.toLowerCase()
+  );
+  if (idx === -1) return null;
+
+  const merged: UserAccount = {
+    ...users[idx],
+    ...patch,
+  };
+
+  if (merged.role === "RESTAURANT") {
+    merged.earnedBadges = computeBuyerEarnedBadges({
+      operatingYears: merged.operatingYears,
+      naverReviewCount: merged.naverReviewCount,
+      lastYearRevenueTier: merged.lastYearRevenueTier,
+      safePayOptIn: merged.safePayOptIn,
+      safePayTxCount: merged.safePayTxCount,
+      badgeExposure: merged.badgeExposure,
+    });
+  }
+
+  users[idx] = merged;
+  try {
+    localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
+    window.dispatchEvent(new Event("selfbuyer:member_updated"));
+  } catch (e) {
+    console.error("Failed to update member back-data:", e);
+  }
+  return merged;
 }
 
 export function getActiveSessionMap(): Record<string, ActiveSessionInfo> {
@@ -440,6 +713,26 @@ export function getMembersRegistry(): MemberRecord[] {
     .filter((u) => u.role !== "ADMIN")
     .map((u) => {
       const isRestaurant = u.role === "RESTAURANT";
+      const naverReviewCount = u.naverReviewCount ?? 0;
+      const safePayTxCount = u.safePayTxCount ?? 0;
+      const badgeExposure = u.badgeExposure || {
+        operating_years: true,
+        active_store: true,
+        revenue_tier: true,
+        safe_pay: true,
+      };
+      const earnedBadges = isRestaurant
+        ? u.earnedBadges ||
+          computeBuyerEarnedBadges({
+            operatingYears: u.operatingYears,
+            naverReviewCount,
+            lastYearRevenueTier: u.lastYearRevenueTier,
+            safePayOptIn: u.safePayOptIn,
+            safePayTxCount,
+            badgeExposure,
+          })
+        : undefined;
+
       return {
         id: u.id,
         role: u.role,
@@ -453,6 +746,25 @@ export function getMembersRegistry(): MemberRecord[] {
         cuisine_category: isRestaurant ? u.cuisine || "일반음식점" : undefined,
         monthly_spend: isRestaurant ? u.monthlySpend || "500만원" : undefined,
         payment_terms: isRestaurant ? u.paymentTerms || "월말정산" : undefined,
+        // 구매자 신뢰 배지 & 검증 백데이터
+        tax_type: isRestaurant ? u.taxType || "일반과세자" : undefined,
+        business_verified: isRestaurant ? Boolean(u.businessVerified) : undefined,
+        business_doc_name: isRestaurant ? u.businessDocName : undefined,
+        account_verified: isRestaurant ? Boolean(u.accountVerified) : undefined,
+        bank_name: isRestaurant ? u.bankName : undefined,
+        opening_date: isRestaurant ? u.openingDate : undefined,
+        operating_years: isRestaurant ? u.operatingYears : undefined,
+        naver_place_url: isRestaurant ? u.naverPlaceUrl : undefined,
+        naver_review_count: isRestaurant ? naverReviewCount : undefined,
+        is_active_store_badge: isRestaurant ? naverReviewCount >= 3000 : undefined,
+        last_year_revenue_tier: isRestaurant ? u.lastYearRevenueTier : undefined,
+        revenue_doc_name: isRestaurant ? u.revenueDocName : undefined,
+        safe_pay_opt_in: isRestaurant ? Boolean(u.safePayOptIn) : undefined,
+        safe_pay_tx_count: isRestaurant ? safePayTxCount : undefined,
+        is_safe_pay_certified: isRestaurant ? safePayTxCount >= 3 : undefined,
+        badge_exposure: isRestaurant ? badgeExposure : undefined,
+        earned_badges: earnedBadges,
+        // 공급사 전용
         supply_categories: !isRestaurant ? u.categories || ["식자재 종합"] : undefined,
         delivery_regions: !isRestaurant ? u.regions || ["서울 전역"] : undefined,
         refrigerated_trucks: !isRestaurant ? u.trucks ?? 2 : undefined,
