@@ -1,25 +1,28 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   registerUser,
   isEmailRegistered,
   REVENUE_TIERS,
+  BUYER_BADGE_STYLES,
   getRevenueTierStyle,
+  getEarnedBadgeStyle,
   calculateOperatingYears,
   computeBuyerEarnedBadges,
   UserAccount,
 } from "@/lib/auth-storage";
 import { createClient } from "@/lib/supabase/client";
+import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
 import { useRole } from "@/contexts/RoleContext";
 import { RevenueTier, TaxType, BuyerBadgeExposure } from "@/types/database";
 import {
   Store,
   ShieldCheck,
   CheckCircle2,
-  Mail,
+  Smartphone,
   Timer,
   AlertCircle,
   Sparkles,
@@ -32,7 +35,6 @@ import {
   FileText,
   Upload,
   Building2,
-  Landmark,
   ExternalLink,
   ArrowRight,
   Lock,
@@ -41,7 +43,30 @@ import {
   Wand2,
   BadgeCheck,
   Info,
+  Search,
+  MapPin,
 } from "lucide-react";
+
+interface DaumPostcodeData {
+  zonecode: string;
+  roadAddress: string;
+  jibunAddress: string;
+  buildingName?: string;
+  sido?: string;
+  sigungu?: string;
+}
+
+declare global {
+  interface Window {
+    daum?: {
+      Postcode: new (options: {
+        oncomplete: (data: DaumPostcodeData) => void;
+      }) => {
+        open: () => void;
+      };
+    };
+  }
+}
 
 const CUISINE_OPTIONS = [
   "양식/파스타/와인바",
@@ -53,27 +78,10 @@ const CUISINE_OPTIONS = [
   "기타 일반음식점",
 ];
 
-const REGION_OPTIONS = [
-  "서울 종로/중구 (익선동 포함)",
-  "서울 강남/서초/송파",
-  "서울 마포/영등포/용산",
-  "서울 성동/광진/동대문",
-  "경기 성남/분당/판교",
-  "경기 고양/일산",
-  "충북 청주시",
-  "기타 전국 지역",
-];
-
-const BANK_OPTIONS = [
-  "KB국민은행",
-  "신한은행",
-  "우리은행",
-  "하나은행",
-  "NH농협은행",
-  "IBK기업은행",
-  "카카오뱅크",
-  "토스뱅크",
-];
+const REGION_SIDO_LIST = Object.keys(SIGNUP_REGION_DISTRICTS);
+const MONTHLY_SPEND_MIN = 100; // 100만원
+const MONTHLY_SPEND_MAX = 5000; // 5,000만원 이상
+const MONTHLY_SPEND_STEP = 100; // 100만원 단위
 
 interface BuyerOnboardingSignupProps {
   onCompleteToDashboard?: () => void;
@@ -92,18 +100,44 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
   const [bizNumber, setBizNumber] = useState("");
   const [repName, setRepName] = useState("");
   const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  const [zonecode, setZonecode] = useState("");
+  const [baseAddress, setBaseAddress] = useState("");
+  const [detailAddress, setDetailAddress] = useState("");
+  const detailAddressRef = useRef<HTMLInputElement>(null);
   const [cuisine, setCuisine] = useState("한식/고깃집/국밥");
-  const [region, setRegion] = useState("서울 종로/중구 (익선동 포함)");
-  const [monthlySpend, setMonthlySpend] = useState("500만원 ~ 1,000만원");
+
+  const address = useMemo(() => {
+    if (!baseAddress.trim()) return detailAddress.trim();
+    const prefix = zonecode ? `(${zonecode}) ` : "";
+    return `${prefix}${baseAddress.trim()}${detailAddress.trim() ? ` ${detailAddress.trim()}` : ""}`;
+  }, [zonecode, baseAddress, detailAddress]);
+  const [regionSido, setRegionSido] = useState<string>("서울특별시");
+  const [regionDistrict, setRegionDistrict] = useState<string>("종로구");
+  const [monthlySpendAmount, setMonthlySpendAmount] = useState<number>(800); // 만원 단위 (100만원 스텝)
   const [agreed, setAgreed] = useState(true);
 
-  // 사업자 국세청 검증 & 계좌 1원 인증 상태
+  const region = useMemo(
+    () => (regionSido === "기타 전국 지역" ? regionDistrict : `${regionSido} ${regionDistrict}`),
+    [regionSido, regionDistrict]
+  );
+
+  const monthlySpend = useMemo(
+    () =>
+      monthlySpendAmount >= MONTHLY_SPEND_MAX
+        ? "5,000만원 이상"
+        : `${monthlySpendAmount.toLocaleString()}만원`,
+    [monthlySpendAmount]
+  );
+
+  const monthlySpendPercent = useMemo(
+    () => ((monthlySpendAmount - MONTHLY_SPEND_MIN) / (MONTHLY_SPEND_MAX - MONTHLY_SPEND_MIN)) * 100,
+    [monthlySpendAmount]
+  );
+
+  // 사업자 국세청 검증 상태
   const [taxType, setTaxType] = useState<TaxType>("일반과세자");
   const [businessVerified, setBusinessVerified] = useState(false);
   const [businessDocName, setBusinessDocName] = useState("");
-  const [bankName, setBankName] = useState("KB국민은행");
-  const [accountVerified, setAccountVerified] = useState(false);
 
   // 2. 신뢰 배지 백데이터 정보
   const [openingDate, setOpeningDate] = useState("2022-03-15");
@@ -122,13 +156,13 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     safe_pay: true,
   });
 
-  // 이메일 인증 상태
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verificationCode, setVerificationCode] = useState("");
-  const [inputCode, setInputCode] = useState("");
-  const [isEmailVerified, setIsEmailVerified] = useState(false);
+  // 휴대폰 인증 상태 (추후 외부 SMS / 본인인증 API 연동 대응)
+  const [isVerifyingPhone, setIsVerifyingPhone] = useState(false);
+  const [phoneVerificationCode, setPhoneVerificationCode] = useState("");
+  const [phoneInputCode, setPhoneInputCode] = useState("");
+  const [isPhoneVerified, setIsPhoneVerified] = useState(false);
   const [timeLeft, setTimeLeft] = useState(180);
-  const [emailAlert, setEmailAlert] = useState<string | null>(null);
+  const [smsAlert, setSmsAlert] = useState<string | null>(null);
 
   // 제출 / 완료 상태
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -159,9 +193,8 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
 
   // 실시간 셀러 노출 가산점 (신뢰도 게이지)
   const exposureScore = useMemo(() => {
-    let score = 25; // 기본 가입
-    if (businessVerified) score += 15;
-    if (accountVerified) score += 10;
+    let score = 30; // 기본 가입
+    if (businessVerified) score += 20;
     if (badgeExposure.operating_years && operatingYears >= 1) score += 12;
     if (badgeExposure.active_store && isActiveStoreEligible) score += 16;
     if (badgeExposure.revenue_tier && lastYearRevenueTier) score += 12;
@@ -169,7 +202,6 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     return Math.min(100, score);
   }, [
     businessVerified,
-    accountVerified,
     badgeExposure,
     operatingYears,
     isActiveStoreEligible,
@@ -180,17 +212,17 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
   // 3분 타이머
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
-    if (isVerifying && timeLeft > 0 && !isEmailVerified) {
+    if (isVerifyingPhone && timeLeft > 0 && !isPhoneVerified) {
       timer = setInterval(() => {
         setTimeLeft((prev) => prev - 1);
       }, 1000);
     } else if (timeLeft === 0) {
-      setIsVerifying(false);
+      setIsVerifyingPhone(false);
     }
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [isVerifying, timeLeft, isEmailVerified]);
+  }, [isVerifyingPhone, timeLeft, isPhoneVerified]);
 
   const toggleExposure = (key: keyof BuyerBadgeExposure) => {
     setBadgeExposure((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -202,20 +234,22 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     setEmail(`owner${rand}@jongromeat.kr`);
     setPassword("123456");
     setPasswordConfirm("123456");
-    setIsEmailVerified(true);
     setRestaurantName(`익선 화로구이 ${rand}호점`);
     setRepName("김민수");
     setPhone("010-5521-8890");
+    setIsPhoneVerified(true);
+    setIsVerifyingPhone(false);
     setBizNumber(`214-86-${Math.floor(10000 + Math.random() * 89999)}`);
-    setAddress("서울 종로구 삼일대로 32길 18 1층");
+    setZonecode("03133");
+    setBaseAddress("서울 종로구 삼일대로32길 18");
+    setDetailAddress("1층");
     setCuisine("한식/고깃집/국밥");
-    setRegion("서울 종로/중구 (익선동 포함)");
-    setMonthlySpend("1,000만원 ~ 2,000만원");
+    setRegionSido("서울특별시");
+    setRegionDistrict("종로구");
+    setMonthlySpendAmount(1500);
     setTaxType("일반과세자");
     setBusinessVerified(true);
     setBusinessDocName("익선화로구이_사업자등록증.pdf");
-    setBankName("KB국민은행");
-    setAccountVerified(true);
     setOpeningDate("2021-04-01");
     setNaverPlaceUrl("https://map.naver.com/p/entry/place/1357924680");
     setNaverReviewCount(3620);
@@ -232,29 +266,96 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     setErrorMsg(null);
   };
 
-  // 이메일 인증번호 발송
-  const handleSendVerificationCode = () => {
-    if (!email.trim() || !email.includes("@")) {
-      setErrorMsg("유효한 이메일 주소를 입력해 주세요.");
+  // 카카오(다음) 우편번호 도로명 주소 검색 팝업 실행
+  const handleOpenAddressSearch = () => {
+    if (typeof window === "undefined") return;
+
+    const openPostcode = () => {
+      if (!window.daum?.Postcode) {
+        setErrorMsg("주소 검색 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        return;
+      }
+      new window.daum.Postcode({
+        oncomplete: (data: DaumPostcodeData) => {
+          const road = data.roadAddress || data.jibunAddress || "";
+          const extra = data.buildingName ? ` (${data.buildingName})` : "";
+          setZonecode(data.zonecode || "");
+          setBaseAddress(`${road}${extra}`);
+          setErrorMsg(null);
+
+          // 검색된 시/도 · 구/군으로 매장 소재 권역 자동 연동
+          if (data.sido) {
+            const sidoMap: Record<string, string> = {
+              서울: "서울특별시",
+              서울특별시: "서울특별시",
+              경기: "경기도",
+              경기도: "경기도",
+              인천: "인천광역시",
+              인천광역시: "인천광역시",
+            };
+            const mappedSido = sidoMap[data.sido];
+            if (mappedSido && SIGNUP_REGION_DISTRICTS[mappedSido]) {
+              setRegionSido(mappedSido);
+              const districts = SIGNUP_REGION_DISTRICTS[mappedSido];
+              const matched = districts.find(
+                (d) => d === data.sigungu || (data.sigungu && data.sigungu.includes(d))
+              );
+              if (matched) {
+                setRegionDistrict(matched);
+              }
+            }
+          }
+
+          setTimeout(() => {
+            detailAddressRef.current?.focus();
+          }, 50);
+        },
+      }).open();
+    };
+
+    if (window.daum?.Postcode) {
+      openPostcode();
       return;
     }
-    if (isEmailRegistered(email)) {
-      setErrorMsg("이미 등록된 이메일 계정입니다. 다른 이메일을 입력하거나 로그인해 주세요.");
+
+    const existing = document.getElementById("daum-postcode-script") as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", openPostcode, { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.id = "daum-postcode-script";
+    script.src = "https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
+    script.async = true;
+    script.onload = openPostcode;
+    script.onerror = () => {
+      setErrorMsg("카카오 우편번호 스크립트 로드에 실패했습니다. 네트워크 연결을 확인해 주세요.");
+    };
+    document.head.appendChild(script);
+  };
+
+  // 휴대폰 인증번호 발송 (API 연동 전 테스트 모드)
+  const handleSendPhoneVerificationCode = () => {
+    const cleanedPhone = phone.replace(/[^0-9]/g, "");
+    if (cleanedPhone.length < 10 || cleanedPhone.length > 11 || !cleanedPhone.startsWith("01")) {
+      setErrorMsg("유효한 휴대폰 번호를 입력해 주세요. (예: 010-9876-5432)");
       return;
     }
     setErrorMsg(null);
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setVerificationCode(code);
-    setIsVerifying(true);
+    setPhoneVerificationCode(code);
+    setPhoneInputCode("");
+    setIsVerifyingPhone(true);
     setTimeLeft(180);
-    setIsEmailVerified(false);
-    setEmailAlert(code);
+    setIsPhoneVerified(false);
+    setSmsAlert(code);
   };
 
-  const handleConfirmCode = () => {
-    if (inputCode.trim() === verificationCode) {
-      setIsEmailVerified(true);
-      setIsVerifying(false);
+  const handleConfirmPhoneCode = () => {
+    if (phoneInputCode.trim() === phoneVerificationCode) {
+      setIsPhoneVerified(true);
+      setIsVerifyingPhone(false);
       setErrorMsg(null);
     } else {
       setErrorMsg("인증번호가 일치하지 않습니다. 다시 확인해 주세요.");
@@ -304,12 +405,16 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!email.trim() || !password) {
-      setErrorMsg("이메일(아이디)과 비밀번호를 입력해 주세요.");
+    if (!email.trim() || !email.includes("@") || !password) {
+      setErrorMsg("유효한 이메일(아이디)과 비밀번호를 입력해 주세요.");
       return;
     }
-    if (!isEmailVerified) {
-      setErrorMsg("이메일 인증을 완료해 주세요.");
+    if (isEmailRegistered(email)) {
+      setErrorMsg("이미 등록된 이메일 계정입니다. 다른 이메일을 입력하거나 로그인해 주세요.");
+      return;
+    }
+    if (!phone.trim()) {
+      setErrorMsg("사장님 연락처(휴대폰 번호)를 입력해 주세요.");
       return;
     }
     if (password.length < 6) {
@@ -364,8 +469,8 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
       taxType,
       businessVerified,
       businessDocName: businessDocName || "사업자등록증_기재완료",
-      accountVerified,
-      bankName: accountVerified ? bankName : undefined,
+      accountVerified: false,
+      bankName: undefined,
       openingDate,
       operatingYears,
       naverPlaceUrl: naverPlaceUrl.trim() || undefined,
@@ -403,8 +508,8 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
           tax_type: taxType,
           business_verified: businessVerified,
           business_doc_name: regResult.user.businessDocName,
-          account_verified: accountVerified,
-          bank_name: regResult.user.bankName,
+          account_verified: false,
+          bank_name: undefined,
           opening_date: openingDate,
           operating_years: operatingYears,
           naver_place_url: regResult.user.naverPlaceUrl,
@@ -469,9 +574,9 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   badges.map((b) => (
                     <span
                       key={b}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-black ${getEarnedBadgeStyle(b)}`}
                     >
-                      <BadgeCheck className="w-3.5 h-3.5 text-blue-600" />
+                      <BadgeCheck className="w-3.5 h-3.5" />
                       {b}
                     </span>
                   ))
@@ -631,72 +736,19 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
               </div>
 
               <div className="p-6 space-y-5 text-xs">
-                {/* 이메일 & 인증 */}
-                <div className="space-y-2.5">
-                  <label className="block font-bold text-slate-700">
+                {/* 이메일 (아이디) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1.5">
                     로그인 이메일 (아이디) <span className="text-rose-500">*</span>
                   </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      required
-                      disabled={isEmailVerified}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="예: owner@salonsoonra.kr"
-                      className="flex-1 px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm disabled:bg-slate-100"
-                    />
-                    <button
-                      type="button"
-                      disabled={isEmailVerified}
-                      onClick={handleSendVerificationCode}
-                      className="px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs whitespace-nowrap disabled:bg-emerald-600 disabled:cursor-not-allowed transition cursor-pointer"
-                    >
-                      {isEmailVerified
-                        ? "✓ 인증완료"
-                        : isVerifying
-                          ? "재발송"
-                          : "인증번호 발송"}
-                    </button>
-                  </div>
-
-                  {isVerifying && !isEmailVerified && (
-                    <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-blue-900">
-                          이메일로 발송된 6자리 인증번호를 입력하세요.
-                        </span>
-                        <span className="font-mono font-bold text-rose-600 flex items-center gap-1">
-                          <Timer className="w-3.5 h-3.5" />
-                          {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, "0")}
-                        </span>
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={inputCode}
-                          onChange={(e) => setInputCode(e.target.value)}
-                          placeholder="6자리 숫자"
-                          className="flex-1 px-3 py-2.5 rounded-xl border border-blue-300 bg-white font-mono text-center tracking-widest text-base font-black focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleConfirmCode}
-                          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs cursor-pointer"
-                        >
-                          인증 확인
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {isEmailVerified && (
-                    <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>이메일({email}) 본인 확인이 완료되었습니다.</span>
-                    </div>
-                  )}
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="예: owner@salonsoonra.kr"
+                    className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
+                  />
                 </div>
 
                 {/* 비밀번호 */}
@@ -731,82 +783,89 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
 
                 <hr className="border-slate-100" />
 
-                {/* 매장 & 사업자 기본 */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      매장 상호명 <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={restaurantName}
-                      onChange={(e) => setRestaurantName(e.target.value)}
-                      placeholder="예: 살롱순라 익선점"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      대표자 성명 <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={repName}
-                      onChange={(e) => setRepName(e.target.value)}
-                      placeholder="사업자등록증상 대표자명"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {/* 사업자등록번호 + 국세청 API 조회 + 사업자등록증 첨부 */}
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                {/* 매장 & 사업자 통합 정보 박스 (매장 상호명 · 대표자 성명 · 사업자등록번호) */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <label className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <div className="font-extrabold text-slate-800 flex items-center gap-1.5 text-xs sm:text-sm">
                       <Building2 className="w-4 h-4 text-blue-600" />
                       <span>
-                        사업자등록번호 &amp; 국세청 검증 <span className="text-rose-500">*</span>
+                        매장 및 사업자 정보 <span className="text-rose-500">*</span>
                       </span>
-                    </label>
+                    </div>
                     <span className="text-[11px] text-slate-500">
-                      과세유형·개업일·정상영업 상태 자동 확인
+                      상호명·대표자·사업자등록번호를 한 번에 확인합니다
                     </span>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={bizNumber}
-                      onChange={(e) => {
-                        setBizNumber(e.target.value);
-                        setBusinessVerified(false);
-                      }}
-                      placeholder="000-00-00000 (10자리)"
-                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-mono"
-                    />
-                    <select
-                      value={taxType}
-                      onChange={(e) => setTaxType(e.target.value as TaxType)}
-                      className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
-                    >
-                      <option value="일반과세자">일반과세자</option>
-                      <option value="간이과세자">간이과세자</option>
-                      <option value="법인사업자">법인사업자</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={handleVerifyBusiness}
-                      className={`px-4 py-2.5 rounded-xl font-bold text-xs whitespace-nowrap transition cursor-pointer ${
-                        businessVerified
-                          ? "bg-emerald-600 text-white"
-                          : "bg-blue-600 hover:bg-blue-700 text-white"
-                      }`}
-                    >
-                      {businessVerified ? "✓ 국세청 확인완료" : "국세청 조회"}
-                    </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1.5">
+                        매장 상호명 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={restaurantName}
+                        onChange={(e) => setRestaurantName(e.target.value)}
+                        placeholder="예: 살롱순라 익선점"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1.5">
+                        대표자 성명 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={repName}
+                        onChange={(e) => setRepName(e.target.value)}
+                        placeholder="사업자등록증상 대표자명"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <label className="block font-bold text-slate-700">
+                        사업자등록번호 <span className="text-rose-500">*</span>
+                      </label>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-500 border border-dashed border-slate-300 text-[10px] font-bold">
+                        국세청 자동조회 · 미사용 (API 연동 예정)
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={bizNumber}
+                        onChange={(e) => {
+                          setBizNumber(e.target.value);
+                          setBusinessVerified(false);
+                        }}
+                        placeholder="000-00-00000 (10자리)"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-mono"
+                      />
+                      <select
+                        value={taxType}
+                        onChange={(e) => setTaxType(e.target.value as TaxType)}
+                        className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+                      >
+                        <option value="일반과세자">일반과세자</option>
+                        <option value="간이과세자">간이과세자</option>
+                        <option value="법인사업자">법인사업자</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled
+                        title="공공데이터포털 국세청 API 키 연동 후 활성화됩니다"
+                        className="px-4 py-2.5 rounded-xl font-bold text-xs whitespace-nowrap bg-slate-200/80 text-slate-400 border border-dashed border-slate-300 opacity-70 cursor-not-allowed"
+                      >
+                        국세청 조회 (미사용)
+                      </button>
+                    </div>
                   </div>
 
                   {/* 사업자등록증 파일 첨부 */}
@@ -840,58 +899,40 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   </div>
                 </div>
 
-                {/* 대표자 계좌 1원 인증 */}
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="font-extrabold text-slate-800 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4 text-blue-600" />
-                      <span>대표자 본인 계좌 일치 인증 (1원 인증)</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      사업자 대표자와 정산 계좌 예금주 일치 여부를 확인해 거래 신뢰도를 높입니다.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <select
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
-                    >
-                      {BANK_OPTIONS.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setAccountVerified(true)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                        accountVerified
-                          ? "bg-emerald-600 text-white"
-                          : "bg-slate-800 hover:bg-slate-900 text-white"
-                      }`}
-                    >
-                      {accountVerified ? "✓ 예금주 일치" : "1원 인증"}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 연락처, 주소, 업종, 권역, 월 매입액 */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
+                {/* 사장님 연락처 (휴대폰 인증은 API 연동 전 미사용 음영 처리) */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block font-bold text-slate-700">
                       사장님 연락처 (휴대폰) <span className="text-rose-500">*</span>
                     </label>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-500 border border-dashed border-slate-300 text-[10px] font-bold">
+                      SMS 본인인증 · 미사용 (API 연동 예정)
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
                     <input
                       type="tel"
                       required
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                      }}
                       placeholder="예: 010-9876-5432"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
+                      className="flex-1 px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
                     />
+                    <button
+                      type="button"
+                      disabled
+                      title="외부 SMS / 본인인증 API 키 연동 후 활성화됩니다"
+                      className="px-4 py-3 rounded-xl bg-slate-200/80 text-slate-400 border border-dashed border-slate-300 font-bold text-xs whitespace-nowrap opacity-70 cursor-not-allowed"
+                    >
+                      인증번호 발송 (미사용)
+                    </button>
                   </div>
+                </div>
+
+                {/* 업종 및 매장 소재 권역 (서울/경기/인천 전체 구·군 세분화) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1.5">대표 업종</label>
                     <select
@@ -906,48 +947,143 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                       ))}
                     </select>
                   </div>
+
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">매장 소재 권역</label>
-                    <select
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-semibold text-slate-800"
-                    >
-                      {REGION_OPTIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
+                    <label className="block font-bold text-slate-700 mb-1.5">
+                      매장 소재 권역 <span className="text-[11px] font-normal text-slate-400">(서울·경기·인천 전체 구/군)</span>
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        aria-label="시/도 선택"
+                        value={regionSido}
+                        onChange={(e) => {
+                          const nextSido = e.target.value;
+                          setRegionSido(nextSido);
+                          const districts = SIGNUP_REGION_DISTRICTS[nextSido] || [];
+                          setRegionDistrict(districts[0] || "");
+                        }}
+                        className="w-full px-3 py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-semibold text-slate-800"
+                      >
+                        {REGION_SIDO_LIST.map((sido) => (
+                          <option key={sido} value={sido}>
+                            {sido}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="구/군 선택"
+                        value={regionDistrict}
+                        onChange={(e) => setRegionDistrict(e.target.value)}
+                        className="w-full px-3 py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-semibold text-slate-800"
+                      >
+                        {(SIGNUP_REGION_DISTRICTS[regionSido] || []).map((dist) => (
+                          <option key={dist} value={dist}>
+                            {dist}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 월 평균 식자재 매입 규모 (100만원 단위 슬라이더) */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <label className="block font-extrabold text-slate-800 text-xs sm:text-sm">
+                        월 평균 식자재 매입 규모
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        슬라이더를 좌우로 움직여 100만원 단위로 조절해 주세요
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-black text-sm sm:text-base tabular-nums shadow-xs shrink-0">
+                      월 {monthlySpend}
+                    </div>
+                  </div>
+
+                  <div className="pt-1 space-y-2">
+                    <input
+                      type="range"
+                      min={MONTHLY_SPEND_MIN}
+                      max={MONTHLY_SPEND_MAX}
+                      step={MONTHLY_SPEND_STEP}
+                      value={monthlySpendAmount}
+                      onChange={(e) => setMonthlySpendAmount(Number(e.target.value))}
+                      aria-label="월 평균 식자재 매입 규모 (100만원 단위)"
+                      className="w-full h-2.5 rounded-full appearance-none cursor-pointer accent-blue-600"
+                      style={{
+                        background: `linear-gradient(to right, #2563eb 0%, #2563eb ${monthlySpendPercent}%, #cbd5e1 ${monthlySpendPercent}%, #cbd5e1 100%)`,
+                      }}
+                    />
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-slate-500 tabular-nums px-0.5">
+                      {[100, 1000, 2000, 3000, 4000, 5000].map((mark) => (
+                        <button
+                          key={mark}
+                          type="button"
+                          onClick={() => setMonthlySpendAmount(mark)}
+                          className={`cursor-pointer transition hover:text-blue-600 ${
+                            monthlySpendAmount === mark ? "text-blue-600 font-black" : ""
+                          }`}
+                        >
+                          {mark === 5000 ? "5,000만원+" : `${mark.toLocaleString()}만`}
+                        </button>
                       ))}
-                    </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      월 평균 식자재 매입 규모
+                </div>
+
+                {/* 매장 주소 (배송지 · 도로명 주소 검색 + 상세 주소) */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <label className="font-extrabold text-slate-800 flex items-center gap-1.5 text-xs sm:text-sm">
+                      <MapPin className="w-4 h-4 text-blue-600" />
+                      <span>매장 배송지 주소 (도로명 주소 검색)</span>
                     </label>
-                    <select
-                      value={monthlySpend}
-                      onChange={(e) => setMonthlySpend(e.target.value)}
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 text-sm font-semibold text-slate-800"
-                    >
-                      <option value="300만원 미만">300만원 미만 (소규모/카페)</option>
-                      <option value="300만원 ~ 500만원">300만원 ~ 500만원</option>
-                      <option value="500만원 ~ 1,000만원">500만원 ~ 1,000만원 (표준 식당)</option>
-                      <option value="1,000만원 ~ 2,000만원">1,000만원 ~ 2,000만원 (고깃집/대형)</option>
-                      <option value="2,000만원 이상">2,000만원 이상 (다점포/프랜차이즈)</option>
-                    </select>
+                    <span className="text-[11px] text-slate-500">
+                      주소 선택 시 위 권역도 자동 반영됩니다
+                    </span>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      매장 상세 주소 (배송지)
-                    </label>
+
+                  {/* 우편번호 + 주소 검색 버튼 */}
+                  <div className="flex gap-2">
                     <input
                       type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="예: 서울 종로구 율곡로 8길 75 1층"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
+                      readOnly
+                      value={zonecode}
+                      onClick={handleOpenAddressSearch}
+                      placeholder="우편번호"
+                      className="w-32 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono text-slate-700 cursor-pointer focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={handleOpenAddressSearch}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs whitespace-nowrap transition cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>주소 검색</span>
+                    </button>
                   </div>
+
+                  {/* 기본 주소 (검색 결과 자동 입력) */}
+                  <input
+                    type="text"
+                    readOnly
+                    value={baseAddress}
+                    onClick={handleOpenAddressSearch}
+                    placeholder="주소 검색 버튼을 눌러 도로명 주소를 선택해 주세요 (예: 미사강변서로 65)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 cursor-pointer focus:outline-none focus:border-blue-500"
+                  />
+
+                  {/* 상세 주소 (동·호수·층수 직접 입력) */}
+                  <input
+                    ref={detailAddressRef}
+                    type="text"
+                    value={detailAddress}
+                    onChange={(e) => setDetailAddress(e.target.value)}
+                    placeholder="상세 주소 입력 (예: 1층 102호, 지하 1층 주방 출입구 등)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-blue-500"
+                  />
                 </div>
               </div>
             </section>
@@ -991,17 +1127,19 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   </div>
                 </div>
 
-                {/* === 배지 카드 1: 영업 X년차 === */}
-                <div className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-blue-300 transition space-y-3.5">
+                {/* === 배지 카드 1: 영업 X년차 (비비드 주황) === */}
+                <div className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-orange-400 transition space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
                         <Building2 className="w-5 h-5" />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-black text-slate-900">① 영업 연차 배지</h3>
-                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-black">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black ${BUYER_BADGE_STYLES.operating_years}`}
+                          >
                             영업 {operatingYears}년차
                           </span>
                         </div>
@@ -1016,7 +1154,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                       onClick={() => toggleExposure("operating_years")}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer shrink-0 ${
                         badgeExposure.operating_years
-                          ? "bg-blue-600 text-white border-blue-600"
+                          ? "bg-orange-500 text-white border-orange-600"
                           : "bg-slate-100 text-slate-500 border-slate-200"
                       }`}
                     >
@@ -1054,11 +1192,11 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   </div>
                 </div>
 
-                {/* === 배지 카드 2: 활성화 매장 (네이버 플레이스 연동 · 리뷰 3,000개 이상) === */}
-                <div className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-pink-300 transition space-y-3.5">
+                {/* === 배지 카드 2: 활성화 매장 (비비드 빨강 · 네이버 플레이스 연동) === */}
+                <div className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-red-400 transition space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                         <Flame className="w-5 h-5" />
                       </div>
                       <div>
@@ -1067,7 +1205,9 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                             ② 활성화 매장 배지 (네이버 플레이스 연동)
                           </h3>
                           {isActiveStoreEligible ? (
-                            <span className="px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 border border-pink-200 text-[10px] font-black">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black ${BUYER_BADGE_STYLES.active_store}`}
+                            >
                               🔥 활성화 매장 달성 (리뷰 {naverReviewCount.toLocaleString()}개)
                             </span>
                           ) : (
@@ -1078,7 +1218,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                         </div>
                         <p className="text-[11px] text-slate-500">
                           네이버 플레이스 방문자·블로그 리뷰가 <strong>3,000개 이상</strong>인
-                          인기 매장에 <strong className="text-pink-600">활성화 매장</strong> 배지가 자동 부여됩니다.
+                          인기 매장에 <strong className="text-red-600">활성화 매장</strong> 배지가 자동 부여됩니다.
                         </p>
                       </div>
                     </div>
@@ -1088,7 +1228,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                       onClick={() => toggleExposure("active_store")}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer shrink-0 ${
                         badgeExposure.active_store
-                          ? "bg-pink-600 text-white border-pink-600"
+                          ? "bg-red-600 text-white border-red-700"
                           : "bg-slate-100 text-slate-500 border-slate-200"
                       }`}
                     >
@@ -1105,7 +1245,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   </div>
 
                   <div className="space-y-2.5 text-xs">
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl bg-slate-100/80 border border-dashed border-slate-300">
                       <input
                         type="url"
                         value={naverPlaceUrl}
@@ -1113,15 +1253,16 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                           setNaverPlaceUrl(e.target.value);
                           setNaverLinked(false);
                         }}
-                        placeholder="네이버 플레이스 매장 링크 붙여넣기 (예: https://map.naver.com/p/entry/place/...)"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-pink-500"
+                        placeholder="네이버 플레이스 매장 링크 (예: https://map.naver.com/p/entry/place/...)"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-red-500"
                       />
                       <button
                         type="button"
-                        onClick={() => handleVerifyNaverPlace()}
-                        className="px-4 py-2.5 rounded-xl bg-[#03C75A] hover:bg-[#02b351] text-white font-black text-xs whitespace-nowrap transition cursor-pointer"
+                        disabled
+                        title="네이버 플레이스 실시간 크롤링/API 연동 후 활성화됩니다"
+                        className="px-4 py-2.5 rounded-xl bg-slate-200/90 text-slate-400 border border-dashed border-slate-300 font-bold text-xs whitespace-nowrap opacity-70 cursor-not-allowed"
                       >
-                        N 플레이스 연동 조회
+                        N 플레이스 자동조회 (미사용)
                       </button>
                     </div>
 
@@ -1239,7 +1380,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
-                            <span className={`w-2.5 h-2.5 rounded-full ${tier.dotClass}`} />
+                            <span className={`w-3 h-3 rounded-full ${tier.cardDotClass}`} />
                             <span className="text-xs font-black text-slate-900">
                               {tier.shortLabel}
                             </span>
@@ -1495,11 +1636,6 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                         {region} · 월 식자재 {monthlySpend}
                       </p>
                     </div>
-                    {accountVerified && (
-                      <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-extrabold shrink-0">
-                        ✓ 계좌일치
-                      </span>
-                    )}
                   </div>
 
                   {/* 노출 배지 영역 */}
@@ -1509,9 +1645,11 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                     </span>
 
                     <div className="flex flex-wrap gap-1.5">
-                      {/* 배지 1: 영업 연차 */}
+                      {/* 배지 1: 영업 연차 (주황) */}
                       {badgeExposure.operating_years ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-black">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black ${BUYER_BADGE_STYLES.operating_years}`}
+                        >
                           <Building2 className="w-3 h-3" />
                           영업 {operatingYears}년차
                         </span>
@@ -1521,10 +1659,12 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                         </span>
                       )}
 
-                      {/* 배지 2: 활성화 매장 */}
+                      {/* 배지 2: 활성화 매장 (빨강) */}
                       {badgeExposure.active_store ? (
                         isActiveStoreEligible ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 text-pink-700 border border-pink-200 text-[11px] font-black">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black ${BUYER_BADGE_STYLES.active_store}`}
+                          >
                             <Flame className="w-3 h-3" />
                             활성화 매장 (리뷰 {naverReviewCount.toLocaleString()}+)
                           </span>
@@ -1539,7 +1679,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                         </span>
                       )}
 
-                      {/* 배지 3: 5억 단위 컬러 매출 배지 */}
+                      {/* 배지 3: 5억 단위 비비드 컬러 매출 배지 (노/파/남/보) */}
                       {badgeExposure.revenue_tier ? (
                         <span
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black ${revenueStyle.badgeClass}`}
@@ -1553,9 +1693,11 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                         </span>
                       )}
 
-                      {/* 배지 4: 안심결제 인증 */}
+                      {/* 배지 4: 안심결제 인증 (초록) */}
                       {badgeExposure.safe_pay && safePayOptIn && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black ${BUYER_BADGE_STYLES.safe_pay}`}
+                        >
                           <ShieldCheck className="w-3 h-3" />
                           안심결제 진행 예정 (0/3회)
                         </span>
@@ -1595,27 +1737,27 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
               </div>
               <ul className="space-y-2 text-[11px] text-slate-600">
                 <li className="flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-orange-500 mt-1 shrink-0" />
                   <span>
-                    <strong className="text-slate-900">영업 X년차:</strong> 사업자등록증 개업일 기준 자동 산출
+                    <strong className="text-slate-900">영업 X년차 (주황):</strong> 사업자등록증 개업일 기준 자동 산출
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-pink-600 mt-1.5 shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
                   <span>
-                    <strong className="text-slate-900">활성화 매장:</strong> 네이버 플레이스 연동 리뷰 3,000개 이상
+                    <strong className="text-slate-900">활성화 매장 (빨강):</strong> 네이버 플레이스 연동 리뷰 3,000개 이상
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 mt-1.5 shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-indigo-700 mt-1 shrink-0" />
                   <span>
-                    <strong className="text-slate-900">작년 매출액:</strong> 5억 단위 구간별 컬러 배지 (원천 금액 비공개)
+                    <strong className="text-slate-900">작년 매출액 (노·파·남·보):</strong> 5억 단위 구간별 비비드 컬러 배지
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-green-600 mt-1 shrink-0" />
                   <span>
-                    <strong className="text-slate-900">안심결제 인증:</strong> 신규 바이어 첫 3회 안심결제 완료 시 부여
+                    <strong className="text-slate-900">안심결제 인증 (초록):</strong> 신규 바이어 첫 3회 안심결제 완료 시 부여
                   </span>
                 </li>
               </ul>
@@ -1624,32 +1766,32 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
         </form>
       </div>
 
-      {/* 이메일 인증번호 시뮬레이션 모달 */}
-      {emailAlert && (
+      {/* 휴대폰 SMS 인증번호 시뮬레이션 모달 (외부 SMS API 연동 전 테스트 모드) */}
+      {smsAlert && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
             <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center justify-center text-blue-600 mx-auto">
-              <Mail className="w-6 h-6" />
+              <Smartphone className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
-              <h3 className="text-base font-black text-slate-900">인증 메일이 발송되었습니다</h3>
+              <h3 className="text-base font-black text-slate-900">SMS 인증번호가 발송되었습니다</h3>
               <p className="text-xs text-slate-500">
-                {email} 주소로 6자리 인증번호가 전송되었습니다.
+                {phone} 번호로 6자리 인증번호가 전송되었습니다.
               </p>
             </div>
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-center space-y-1">
-              <span className="text-[11px] text-slate-400">인증번호 (데모 즉시 확인)</span>
+              <span className="text-[11px] text-slate-400">인증번호 (API 연동 전 테스트 모드)</span>
               <p className="text-2xl font-mono font-black text-blue-600 tracking-widest">
-                {emailAlert}
+                {smsAlert}
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
-                setInputCode(emailAlert);
-                setIsEmailVerified(true);
-                setIsVerifying(false);
-                setEmailAlert(null);
+                setPhoneInputCode(smsAlert);
+                setIsPhoneVerified(true);
+                setIsVerifyingPhone(false);
+                setSmsAlert(null);
               }}
               className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition cursor-pointer"
             >

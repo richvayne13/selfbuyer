@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useRole } from "@/contexts/RoleContext";
-import { getRevenueTierStyle } from "@/lib/auth-storage";
+import { BUYER_BADGE_STYLES, getEarnedBadgeStyle, getRevenueTierStyle } from "@/lib/auth-storage";
 import { UnifiedRfq } from "@/lib/unified-rfq-store";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
 import {
@@ -247,26 +247,32 @@ export function BuyerSellerExposureView({
                   </div>
 
                   <div className="pt-2 space-y-3">
-                    {/* 상단 신뢰 배지 영역 (화이트보드 빨간색 텍스트 위치) */}
+                    {/* 상단 신뢰 배지 영역 (비비드 레인보우 컬러 구분) */}
                     <div className="flex flex-wrap gap-1.5">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-black ${revStyle.badgeClass}`}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-black ${revStyle.badgeClass}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${revStyle.dotClass}`} />
                         작년 매출 {myRevenueTier}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-black ${BUYER_BADGE_STYLES.operating_years}`}
+                      >
                         <Building2 className="w-2.5 h-2.5" />
                         영업 {myOperatingYears}년차
                       </span>
                       {myIsActiveStore && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-black">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-black ${BUYER_BADGE_STYLES.active_store}`}
+                        >
                           <Flame className="w-2.5 h-2.5" />
                           활성화 매장
                         </span>
                       )}
                       {mySafePayLabel && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-black ${BUYER_BADGE_STYLES.safe_pay}`}
+                        >
                           <ShieldCheck className="w-2.5 h-2.5" />
                           {mySafePayLabel}
                         </span>
@@ -350,10 +356,14 @@ export function BuyerSellerExposureView({
                   >
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap gap-1">
-                        <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200">
+                        <span
+                          className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${getEarnedBadgeStyle(store.badge)}`}
+                        >
                           {store.badge}
                         </span>
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        <span
+                          className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${getEarnedBadgeStyle(store.extraBadge)}`}
+                        >
                           {store.extraBadge}
                         </span>
                       </div>

@@ -51,58 +51,82 @@ export interface UserAccount {
   createdAt: string;
 }
 
+// 구매자 신뢰 배지 비비드 레인보우 컬러 테마 (빨·주·노·초·파·남·보)
+export const BUYER_BADGE_STYLES = {
+  active_store: "bg-red-600 text-white border-red-700 shadow-xs", // 빨강: 활성화 매장
+  operating_years: "bg-orange-500 text-white border-orange-600 shadow-xs", // 주황: 영업 연차
+  safe_pay: "bg-green-600 text-white border-green-700 shadow-xs", // 초록: 안심결제 인증
+} as const;
+
 export const REVENUE_TIERS: {
   value: RevenueTier;
   shortLabel: string;
   badgeClass: string;
   dotClass: string;
+  cardDotClass: string;
   activeCardClass: string;
   desc: string;
 }[] = [
   {
     value: "5억 미만",
     shortLabel: "5억 미만",
-    badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
-    dotClass: "bg-slate-500",
-    activeCardClass: "border-slate-500 bg-slate-50 ring-2 ring-slate-200",
+    badgeClass: "bg-yellow-400 text-slate-950 border-yellow-500 shadow-xs",
+    dotClass: "bg-yellow-800",
+    cardDotClass: "bg-yellow-400 ring-1 ring-yellow-500",
+    activeCardClass: "border-yellow-500 bg-yellow-50 ring-2 ring-yellow-300",
     desc: "초기·소규모 안정 매장",
   },
   {
     value: "5억 ~ 10억",
     shortLabel: "5억~10억",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-300",
-    dotClass: "bg-sky-500",
-    activeCardClass: "border-sky-500 bg-sky-50/70 ring-2 ring-sky-200",
+    badgeClass: "bg-blue-600 text-white border-blue-700 shadow-xs",
+    dotClass: "bg-sky-200",
+    cardDotClass: "bg-blue-600",
+    activeCardClass: "border-blue-600 bg-blue-50 ring-2 ring-blue-300",
     desc: "중견 외식 매장 구간",
   },
   {
     value: "10억 ~ 15억",
     shortLabel: "10억~15억",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-300",
-    dotClass: "bg-indigo-600",
-    activeCardClass: "border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-200",
+    badgeClass: "bg-indigo-700 text-white border-indigo-800 shadow-xs",
+    dotClass: "bg-indigo-200",
+    cardDotClass: "bg-indigo-700",
+    activeCardClass: "border-indigo-700 bg-indigo-50 ring-2 ring-indigo-300",
     desc: "우수 매출 검증 구간",
   },
   {
     value: "15억 ~ 20억",
     shortLabel: "15억~20억",
-    badgeClass: "bg-purple-50 text-purple-700 border-purple-300",
-    dotClass: "bg-purple-600",
-    activeCardClass: "border-purple-500 bg-purple-50/70 ring-2 ring-purple-200",
+    badgeClass: "bg-purple-600 text-white border-purple-700 shadow-xs",
+    dotClass: "bg-purple-200",
+    cardDotClass: "bg-purple-600",
+    activeCardClass: "border-purple-600 bg-purple-50 ring-2 ring-purple-300",
     desc: "고매출 대형 매장 구간",
   },
   {
     value: "20억 이상",
     shortLabel: "20억 이상",
-    badgeClass: "bg-amber-50 text-amber-800 border-amber-300",
-    dotClass: "bg-amber-500",
-    activeCardClass: "border-amber-500 bg-amber-50/70 ring-2 ring-amber-200",
+    badgeClass: "bg-fuchsia-600 text-white border-fuchsia-700 shadow-xs",
+    dotClass: "bg-fuchsia-200",
+    cardDotClass: "bg-fuchsia-600",
+    activeCardClass: "border-fuchsia-600 bg-fuchsia-50 ring-2 ring-fuchsia-300",
     desc: "최상위 VIP·다점포 구간",
   },
 ];
 
 export function getRevenueTierStyle(tier?: RevenueTier) {
   return REVENUE_TIERS.find((t) => t.value === tier) || REVENUE_TIERS[0];
+}
+
+export function getEarnedBadgeStyle(badgeLabel: string): string {
+  if (badgeLabel.includes("활성화")) return BUYER_BADGE_STYLES.active_store;
+  if (badgeLabel.includes("영업")) return BUYER_BADGE_STYLES.operating_years;
+  if (badgeLabel.includes("안심결제")) return BUYER_BADGE_STYLES.safe_pay;
+  const matchedTier = REVENUE_TIERS.find(
+    (t) => badgeLabel.includes(t.value) || badgeLabel.includes(t.shortLabel)
+  );
+  if (matchedTier) return matchedTier.badgeClass;
+  return "bg-blue-600 text-white border-blue-700 shadow-xs";
 }
 
 export function calculateOperatingYears(openingDate?: string): number {

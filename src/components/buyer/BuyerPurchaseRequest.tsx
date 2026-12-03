@@ -65,20 +65,13 @@ const GRADE_OPTIONS = [
 
 const STORAGE_OPTIONS = ["상관없음", "냉장 (Chilled)", "냉동 (Frozen)"];
 
-const QUOTE_ACCEPT_OPTIONS = [
-  { label: "3일 이내 마감", days: 3 },
-  { label: "7일 이내 마감 (추천)", days: 7 },
-  { label: "14일 이내 마감", days: 14 },
-  { label: "30일 이내 마감", days: 30 },
-];
+const QUOTE_ACCEPT_MIN_DAYS = 1;
+const QUOTE_ACCEPT_MAX_DAYS = 30;
+const QUOTE_ACCEPT_MARKS = [1, 3, 7, 14, 21, 30];
 
-const MIN_VALID_OPTIONS = [
-  { label: "최소 1개월 이상 단가 유지", months: 1 },
-  { label: "최소 3개월 이상 단가 유지 (추천)", months: 3 },
-  { label: "최소 6개월 이상 단가 유지", months: 6 },
-  { label: "최소 1년(연간) 단가 유지", months: 12 },
-  { label: "시세 연동 협의 (월별 조정)", months: 1 },
-];
+const MIN_VALID_MIN_MONTHS = 1;
+const MIN_VALID_MAX_MONTHS = 12;
+const MIN_VALID_MARKS = [1, 3, 6, 9, 12];
 
 const DELIVERY_CYCLE_OPTIONS = [
   { label: "주 2회 정기 배송", days: ["화", "금"] },
@@ -155,9 +148,38 @@ export function BuyerPurchaseRequest({
 
   const [rows, setRows] = useState<PrRow[]>(initialRows);
 
-  // 핵심 필수 옵션 2종 (회의 화이트보드)
-  const [quoteAcceptPeriod, setQuoteAcceptPeriod] = useState(QUOTE_ACCEPT_OPTIONS[1].label);
-  const [minValidPeriod, setMinValidPeriod] = useState(MIN_VALID_OPTIONS[1].label);
+  // 핵심 필수 옵션 2종 (슬라이더 기반 설정)
+  const [quoteAcceptDays, setQuoteAcceptDays] = useState<number>(7);
+  const [minValidMonths, setMinValidMonths] = useState<number>(3);
+
+  const quoteAcceptPeriod = useMemo(
+    () => `${quoteAcceptDays}일 이내 마감${quoteAcceptDays === 7 ? " (추천)" : ""}`,
+    [quoteAcceptDays]
+  );
+
+  const minValidPeriod = useMemo(
+    () =>
+      minValidMonths === 12
+        ? "최소 1년(12개월) 이상 단가 유지"
+        : `최소 ${minValidMonths}개월 이상 단가 유지${minValidMonths === 3 ? " (추천)" : ""}`,
+    [minValidMonths]
+  );
+
+  const quoteAcceptPercent = useMemo(
+    () =>
+      ((quoteAcceptDays - QUOTE_ACCEPT_MIN_DAYS) /
+        (QUOTE_ACCEPT_MAX_DAYS - QUOTE_ACCEPT_MIN_DAYS)) *
+      100,
+    [quoteAcceptDays]
+  );
+
+  const minValidPercent = useMemo(
+    () =>
+      ((minValidMonths - MIN_VALID_MIN_MONTHS) /
+        (MIN_VALID_MAX_MONTHS - MIN_VALID_MIN_MONTHS)) *
+      100,
+    [minValidMonths]
+  );
 
   // AI 추천 추가 실무 옵션 (회의 요청: "견적 허용 기간과 최소 유효기간 말고 더 설정할 게 있을지")
   const [deliveryCycle, setDeliveryCycle] = useState(DELIVERY_CYCLE_OPTIONS[1].label);
@@ -220,22 +242,18 @@ export function BuyerPurchaseRequest({
       }
     }
 
-    const acceptObj =
-      QUOTE_ACCEPT_OPTIONS.find((o) => o.label === quoteAcceptPeriod) || QUOTE_ACCEPT_OPTIONS[1];
-    const validObj =
-      MIN_VALID_OPTIONS.find((o) => o.label === minValidPeriod) || MIN_VALID_OPTIONS[1];
     const cycleObj =
       DELIVERY_CYCLE_OPTIONS.find((o) => o.label === deliveryCycle) || DELIVERY_CYCLE_OPTIONS[1];
 
     const deadlineDate = new Date();
-    deadlineDate.setDate(deadlineDate.getDate() + acceptObj.days);
+    deadlineDate.setDate(deadlineDate.getDate() + quoteAcceptDays);
 
     const created = createUnifiedRfq(
       {
         restaurant_id: currentUser?.id || `buyer-${Date.now()}`,
         title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
         region: currentUser?.regions?.[0] || "서울 종로/중구",
-        contract_months: validObj.months,
+        contract_months: minValidMonths,
         delivery_days: cycleObj.days,
         payment_terms: paymentTerms,
         deadline: deadlineDate.toISOString(),
@@ -702,42 +720,84 @@ export function BuyerPurchaseRequest({
                       <Clock className="w-4 h-4 text-blue-600" />
                       <span>견적 허용 기간</span>
                     </label>
-                    <select
-                      value={quoteAcceptPeriod}
-                      onChange={(e) => setQuoteAcceptPeriod(e.target.value)}
-                      className="flex-1 max-w-[210px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-800 focus:outline-none focus:border-blue-500"
-                    >
-                      {QUOTE_ACCEPT_OPTIONS.map((opt) => (
-                        <option key={opt.label} value={opt.label}>
-                          {opt.label}
-                        </option>
+                    <span className="px-3 py-1 rounded-xl bg-blue-600 text-white font-black text-xs tabular-nums shadow-xs">
+                      {quoteAcceptDays}일 이내 마감
+                    </span>
+                  </div>
+                  <div className="pt-1 space-y-2">
+                    <input
+                      type="range"
+                      min={QUOTE_ACCEPT_MIN_DAYS}
+                      max={QUOTE_ACCEPT_MAX_DAYS}
+                      step={1}
+                      value={quoteAcceptDays}
+                      onChange={(e) => setQuoteAcceptDays(Number(e.target.value))}
+                      aria-label="견적 허용 기간 (일 단위)"
+                      className="w-full h-2.5 rounded-full appearance-none cursor-pointer accent-blue-600"
+                      style={{
+                        background: `linear-gradient(to right, #2563eb 0%, #2563eb ${quoteAcceptPercent}%, #cbd5e1 ${quoteAcceptPercent}%, #cbd5e1 100%)`,
+                      }}
+                    />
+                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 tabular-nums px-0.5">
+                      {QUOTE_ACCEPT_MARKS.map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setQuoteAcceptDays(d)}
+                          className={`cursor-pointer transition hover:text-blue-600 ${
+                            quoteAcceptDays === d ? "text-blue-600 font-black" : ""
+                          }`}
+                        >
+                          {d === 7 ? "7일(추천)" : `${d}일`}
+                        </button>
                       ))}
-                    </select>
+                    </div>
                   </div>
                 </div>
 
-                {/* 2. 최소 유효 기간 */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-2xs">
+                {/* 2. 최소 유효 기간 (슬라이더) */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-2xs">
                   <p className="text-[11px] font-bold text-rose-500 flex items-center gap-1">
                     <Info className="w-3.5 h-3.5 shrink-0" />
                     <span>받게 될 견적의 단가가 유효한 최소 기간을 의미해요 (단가 분쟁 방지)</span>
                   </p>
                   <div className="flex items-center justify-between gap-3">
                     <label className="text-sm font-black text-slate-950 flex items-center gap-1.5 shrink-0">
-                      <Calendar className="w-4 h-4 text-blue-600" />
+                      <Calendar className="w-4 h-4 text-indigo-600" />
                       <span>최소 유효 기간</span>
                     </label>
-                    <select
-                      value={minValidPeriod}
-                      onChange={(e) => setMinValidPeriod(e.target.value)}
-                      className="flex-1 max-w-[230px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-800 focus:outline-none focus:border-blue-500"
-                    >
-                      {MIN_VALID_OPTIONS.map((opt) => (
-                        <option key={opt.label} value={opt.label}>
-                          {opt.label}
-                        </option>
+                    <span className="px-3 py-1 rounded-xl bg-indigo-600 text-white font-black text-xs tabular-nums shadow-xs">
+                      {minValidMonths === 12 ? "최소 1년(12개월)" : `최소 ${minValidMonths}개월`}
+                    </span>
+                  </div>
+                  <div className="pt-1 space-y-2">
+                    <input
+                      type="range"
+                      min={MIN_VALID_MIN_MONTHS}
+                      max={MIN_VALID_MAX_MONTHS}
+                      step={1}
+                      value={minValidMonths}
+                      onChange={(e) => setMinValidMonths(Number(e.target.value))}
+                      aria-label="최소 유효 기간 (개월 단위)"
+                      className="w-full h-2.5 rounded-full appearance-none cursor-pointer accent-indigo-600"
+                      style={{
+                        background: `linear-gradient(to right, #4f46e5 0%, #4f46e5 ${minValidPercent}%, #cbd5e1 ${minValidPercent}%, #cbd5e1 100%)`,
+                      }}
+                    />
+                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 tabular-nums px-0.5">
+                      {MIN_VALID_MARKS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setMinValidMonths(m)}
+                          className={`cursor-pointer transition hover:text-indigo-600 ${
+                            minValidMonths === m ? "text-indigo-600 font-black" : ""
+                          }`}
+                        >
+                          {m === 3 ? "3개월(추천)" : m === 12 ? "1년(12개월)" : `${m}개월`}
+                        </button>
                       ))}
-                    </select>
+                    </div>
                   </div>
                 </div>
               </div>
