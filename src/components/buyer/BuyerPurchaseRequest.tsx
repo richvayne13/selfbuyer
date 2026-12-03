@@ -6,6 +6,11 @@ import { useRole } from "@/contexts/RoleContext";
 import { createUnifiedRfq, UnifiedRfq } from "@/lib/unified-rfq-store";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
 import {
+  KakaoNotifyResult,
+  notifySellerOnBuyerPr,
+} from "@/lib/kakao-notify-client";
+import { KakaoNotifyStatusBanner } from "@/components/common/KakaoNotifyStatusBanner";
+import {
   FileText,
   ArrowLeft,
   Plus,
@@ -194,6 +199,28 @@ export function BuyerPurchaseRequest({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedRfq, setSubmittedRfq] = useState<UnifiedRfq | null>(null);
+  const [kakaoSending, setKakaoSending] = useState(false);
+  const [kakaoResult, setKakaoResult] = useState<KakaoNotifyResult | null>(null);
+  const [lastKakaoPayload, setLastKakaoPayload] = useState<{
+    storeName: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  } | null>(null);
+
+  const sendSellerPrKakaoAlert = async (payload: {
+    storeName: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  }) => {
+    setLastKakaoPayload(payload);
+    setKakaoSending(true);
+    setKakaoResult(null);
+    const result = await notifySellerOnBuyerPr(payload);
+    setKakaoResult(result);
+    setKakaoSending(false);
+  };
 
   const updateRow = (id: string, patch: Partial<PrRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -296,6 +323,22 @@ export function BuyerPurchaseRequest({
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+
+    // 구매자가 구매요청서를 넣으면 판매자용 카카오톡 알림 발송 ('판매하러가기')
+    const totalQty = rows.reduce((sum, r) => sum + (Number(r.monthlyQty) || 0), 0);
+    const unitLabel = rows[0]?.unit || "kg";
+    const priceSummary = currentUser?.monthlySpend
+      ? `월 식자재 ${currentUser.monthlySpend} (${rows.length}종 · ${totalQty.toLocaleString()}${unitLabel})`
+      : `${rows.length}개 품목 · 월 ${totalQty.toLocaleString()}${unitLabel} 견적요청`;
+    const locationSummary =
+      currentUser?.address || currentUser?.regions?.[0] || "서울특별시 종로구";
+
+    void sendSellerPrKakaoAlert({
+      storeName: companyName.trim(),
+      location: locationSummary,
+      priceText: priceSummary,
+      rfqId: created.id,
+    });
   };
 
   // ==================== PR 발송 완료 화면 ====================
@@ -320,6 +363,17 @@ export function BuyerPurchaseRequest({
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
+            {/* 판매자용 카카오톡 알림 실제 전송 결과 (실패 시 원인 그대로 표시) */}
+            <KakaoNotifyStatusBanner
+              loading={kakaoSending}
+              result={kakaoResult}
+              onRetry={
+                lastKakaoPayload
+                  ? () => void sendSellerPrKakaoAlert(lastKakaoPayload)
+                  : undefined
+              }
+            />
+
             {/* 접수된 PR 문서 요약 */}
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 text-xs">

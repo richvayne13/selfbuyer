@@ -9,6 +9,11 @@ import { formatPrice, formatNumber } from "@/lib/utils";
 import { parseCatalogExcel } from "@/lib/client-api";
 import { getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
 import {
+  KakaoNotifyResult,
+  notifyBuyerOnSellerBid,
+} from "@/lib/kakao-notify-client";
+import { KakaoNotifyStatusBanner } from "@/components/common/KakaoNotifyStatusBanner";
+import {
   ArrowLeft,
   Truck,
   Check,
@@ -73,6 +78,31 @@ export default function SupplierBidPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [autoFillNotice, setAutoFillNotice] = useState<string | null>(null);
+  const [bidSubmittedSuccess, setBidSubmittedSuccess] = useState(false);
+  const [kakaoSending, setKakaoSending] = useState(false);
+  const [kakaoResult, setKakaoResult] = useState<KakaoNotifyResult | null>(null);
+  const [lastBidKakaoPayload, setLastBidKakaoPayload] = useState<{
+    supplierName: string;
+    buyerStoreName?: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  } | null>(null);
+
+  const sendBuyerBidKakaoAlert = async (payload: {
+    supplierName: string;
+    buyerStoreName?: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  }) => {
+    setLastBidKakaoPayload(payload);
+    setKakaoSending(true);
+    setKakaoResult(null);
+    const result = await notifyBuyerOnSellerBid(payload);
+    setKakaoResult(result);
+    setKakaoSending(false);
+  };
 
   // Load RFQ, Supplier Catalog, and any existing Bid for (rfqId, activeSupplier.id)
   useEffect(() => {
@@ -456,7 +486,25 @@ export default function SupplierBidPage() {
         console.warn("Supabase submit failed, continuing with unified store:", subErr);
       }
 
-      router.push(`/supplier/rfqs?submitted=${rfqId}`);
+      // 판매자가 입찰을 넣으면 구매자용 카카오톡 알림 발송 ('구매하러가기')
+      const supplierDisplayName = currentUser?.name || activeSupplier.name;
+      const buyerStoreName = rfq?.profiles?.company_name || rfq?.title || "구매자 매장";
+      const locationText = rfq?.region || rfq?.profiles?.address || "위치 미지정";
+      const monthlyEstPrice = Math.round(summary.estimatedMonthlyTotal);
+      const priceSummary = `월 예상 ${formatPrice(monthlyEstPrice)} (${handledRows.length}종 · MOQ ${formatPrice(moqAmount)})`;
+
+      setBidSubmittedSuccess(true);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      await sendBuyerBidKakaoAlert({
+        supplierName: supplierDisplayName,
+        buyerStoreName,
+        location: locationText,
+        priceText: priceSummary,
+        rfqId,
+      });
     } catch (err: any) {
       console.error("Failed to submit bid:", err);
       setErrorMsg(`입찰서 제출 실패: ${err?.message || "오류가 발생했습니다."}`);
@@ -507,6 +555,49 @@ export default function SupplierBidPage() {
         <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-800 text-xs text-rose-300 flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           <span className="font-medium">{errorMsg}</span>
+        </div>
+      )}
+
+      {bidSubmittedSuccess && (
+        <div className="p-5 rounded-3xl bg-[#22252a] border border-emerald-500/40 space-y-4 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
+              <div>
+                <h2 className="text-base font-black text-white">
+                  입찰 견적서 제출이 완료되었습니다!
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  구매자에게 발송된 카카오톡 알림 결과를 아래에서 바로 확인하실 수 있습니다.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => router.push(`/supplier/rfqs?submitted=${rfqId}`)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition"
+              >
+                입찰 공고함으로 이동
+              </button>
+              <Link
+                href={`/rfq/${rfqId}/compare`}
+                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 text-xs font-bold transition"
+              >
+                구매자 비교 화면 보기
+              </Link>
+            </div>
+          </div>
+
+          <KakaoNotifyStatusBanner
+            loading={kakaoSending}
+            result={kakaoResult}
+            onRetry={
+              lastBidKakaoPayload
+                ? () => void sendBuyerBidKakaoAlert(lastBidKakaoPayload)
+                : undefined
+            }
+          />
         </div>
       )}
 

@@ -7,6 +7,11 @@ import { useRole } from "@/contexts/RoleContext";
 import { HaengbokMeatCompare } from "@/components/compare/HaengbokMeatCompare";
 import { createUnifiedRfq } from "@/lib/unified-rfq-store";
 import {
+  KakaoNotifyResult,
+  notifySellerOnBuyerPr,
+} from "@/lib/kakao-notify-client";
+import { KakaoNotifyStatusBanner } from "@/components/common/KakaoNotifyStatusBanner";
+import {
   Sparkles,
   Bell,
   CheckCircle2,
@@ -204,6 +209,28 @@ export default function NewRfqPage() {
     currentUser?.description || "서울 종로구 율곡로 8길 75 (익선동)"
   );
   const [createdRfqResult, setCreatedRfqResult] = useState<any>(null);
+  const [kakaoSending, setKakaoSending] = useState(false);
+  const [kakaoResult, setKakaoResult] = useState<KakaoNotifyResult | null>(null);
+  const [lastKakaoPayload, setLastKakaoPayload] = useState<{
+    storeName: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  } | null>(null);
+
+  const sendSellerPrKakaoAlert = async (payload: {
+    storeName: string;
+    location: string;
+    priceText: string;
+    rfqId: string;
+  }) => {
+    setLastKakaoPayload(payload);
+    setKakaoSending(true);
+    setKakaoResult(null);
+    const result = await notifySellerOnBuyerPr(payload);
+    setKakaoResult(result);
+    setKakaoSending(false);
+  };
 
   // 로그인 유저 변경 시 상호명 동기화
   useEffect(() => {
@@ -256,6 +283,15 @@ export default function NewRfqPage() {
         setIsSubmitting(false);
         setCreatedRfqResult(newRfq);
       }, 700);
+
+      // 구매자가 구매요청서를 발행하면 판매자용 카카오톡 알림 발송 ('판매하러가기')
+      const estTotal = totalQty * 32000;
+      void sendSellerPrKakaoAlert({
+        storeName: restaurantName,
+        location: restaurantRegion,
+        priceText: `월 예상 ${estTotal.toLocaleString()}원 (${checkedItems.length}종 · ${totalQty}kg)`,
+        rfqId: newRfq.id,
+      });
     } catch (e) {
       console.error("Failed to create unified rfq:", e);
       setIsSubmitting(false);
@@ -293,6 +329,17 @@ export default function NewRfqPage() {
         </div>
 
         <div className="max-w-4xl mx-auto px-4 mt-8 space-y-6">
+          {/* 판매자용 카카오톡 알림 실제 전송 결과 */}
+          <KakaoNotifyStatusBanner
+            loading={kakaoSending}
+            result={kakaoResult}
+            onRetry={
+              lastKakaoPayload
+                ? () => void sendSellerPrKakaoAlert(lastKakaoPayload)
+                : undefined
+            }
+          />
+
           {/* 1. 상태 배너 */}
           <div className="bg-white rounded-3xl border border-blue-200 p-6 sm:p-8 shadow-sm space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
