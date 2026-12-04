@@ -22,15 +22,24 @@ export function SupplierMainPage({ onSwitchView }: SupplierMainPageProps) {
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
             <span className="font-extrabold text-emerald-400">
-              [👔 SUPPLIER 판매자 모드 가동 중] {isSupplier ? "(벨엘미트 납품사 로그인)" : "(마장동 유통사 시점 화면)"}
+              [👔 SUPPLIER 판매자 모드] {isSupplier ? `(${currentUser?.name} 로그인)` : "(공급·유통사 화면)"}
             </span>
-            <span className="text-slate-400 hidden sm:inline">| 권역별(종로구 등) 식당 발굴 및 자율 역제안</span>
+            <span className="text-slate-400 hidden sm:inline">| 권역별 구매요청서 확인 및 입찰 제안</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {onSwitchView ? (
+            {isSupplier ? (
+              <button
+                type="button"
+                disabled
+                title="공급·유통사 계정으로 로그인 중에는 구매자(BUYER) 화면으로 전환할 수 없습니다."
+                className="px-3 py-1 bg-slate-800 text-slate-500 rounded-lg font-bold flex items-center gap-1 shrink-0 opacity-50 cursor-not-allowed"
+              >
+                <Utensils className="w-3.5 h-3.5" /> 🔒 식당 사장님(BUYER) 화면
+              </button>
+            ) : onSwitchView ? (
               <button
                 onClick={() => onSwitchView("buyer")}
-                className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold transition shadow-xs flex items-center gap-1 shrink-0"
+                className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold transition shadow-xs flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <Utensils className="w-3.5 h-3.5" /> 🍽️ 식당 사장님(BUYER) 화면 전환
               </button>

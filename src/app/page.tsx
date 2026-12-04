@@ -19,15 +19,17 @@ function HomeContent() {
 
   useEffect(() => {
     const viewParam = searchParams.get("view");
+    const role = currentUser?.role;
     if (viewParam === "buyer") {
-      setViewMode("buyer");
+      // 공급사 로그인 중에는 바이어 모드 진입 차단
+      setViewMode(role === "SUPPLIER" ? "supplier" : "buyer");
     } else if (viewParam === "supplier") {
-      setViewMode("supplier");
+      // 구매자 로그인 중에는 공급사 모드 진입 차단
+      setViewMode(role === "RESTAURANT" ? "buyer" : "supplier");
     } else if (viewParam === "service") {
       setViewMode("service");
     } else {
-      // 파라미터가 없을 때: 로그인한 역할이 SUPPLIER이면 공급자 화면, 아니면 서비스 소개 랜딩
-      if (currentUser?.role === "SUPPLIER") {
+      if (role === "SUPPLIER") {
         setViewMode("supplier");
       } else {
         setViewMode("service");
@@ -36,6 +38,8 @@ function HomeContent() {
   }, [searchParams, currentUser]);
 
   const handleSwitchView = (newView: ViewMode) => {
+    if (newView === "buyer" && currentUser?.role === "SUPPLIER") return;
+    if (newView === "supplier" && currentUser?.role === "RESTAURANT") return;
     setViewMode(newView);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);

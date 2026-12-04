@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRole } from "@/contexts/RoleContext";
 import {
   ArrowRight,
   Sparkles,
@@ -9,6 +10,7 @@ import {
   Truck,
   ShieldCheck,
   CheckCircle2,
+  Lock,
 } from "lucide-react";
 
 interface LandingServicePageProps {
@@ -16,6 +18,9 @@ interface LandingServicePageProps {
 }
 
 export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
+  const { currentUser } = useRole();
+  const isBuyerLocked = currentUser?.role === "SUPPLIER";
+  const isSupplierLocked = currentUser?.role === "RESTAURANT";
   return (
     <div className="w-full flex flex-col min-h-screen bg-white overflow-hidden">
       {/* =========================================================================
@@ -93,7 +98,17 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
 
             {/* 좌측 하단 액션 버튼 그룹 */}
             <div className="pt-8 sm:pt-10 flex flex-col sm:flex-row gap-3">
-              {onSwitchView ? (
+              {isBuyerLocked ? (
+                <button
+                  type="button"
+                  disabled
+                  title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
+                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-gray-200 text-gray-500 font-bold text-sm sm:text-base opacity-60 cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>BUYER 모드 비활성화 (공급사 로그인 중)</span>
+                </button>
+              ) : onSwitchView ? (
                 <button
                   type="button"
                   onClick={() => onSwitchView("buyer")}
@@ -112,12 +127,14 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                 </Link>
               )}
 
-              <Link
-                href="/rfq/new"
-                className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-sm sm:text-base transition-all whitespace-nowrap shrink-0"
-              >
-                <span>품목 등록하고 무료 견적 받기</span>
-              </Link>
+              {!isBuyerLocked && (
+                <Link
+                  href="/rfq/new"
+                  className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-sm sm:text-base transition-all whitespace-nowrap shrink-0"
+                >
+                  <span>품목 등록하고 무료 견적 받기</span>
+                </Link>
+              )}
             </div>
           </div>
 
@@ -191,7 +208,17 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
 
             {/* 우측 하단 액션 버튼 그룹 */}
             <div className="pt-8 sm:pt-10 flex flex-col sm:flex-row gap-3">
-              {onSwitchView ? (
+              {isSupplierLocked ? (
+                <button
+                  type="button"
+                  disabled
+                  title="구매자 계정으로 로그인 중에는 SUPPLIER 메뉴를 사용할 수 없습니다."
+                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-zinc-700 text-zinc-400 font-bold text-sm sm:text-base opacity-60 cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>SUPPLIER 모드 비활성화 (구매자 로그인 중)</span>
+                </button>
+              ) : onSwitchView ? (
                 <button
                   type="button"
                   onClick={() => onSwitchView("supplier")}
@@ -210,12 +237,14 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                 </Link>
               )}
 
-              <Link
-                href="/supplier/rfqs"
-                className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm sm:text-base transition-all border border-white/10 whitespace-nowrap shrink-0"
-              >
-                <span>외식 매장 견적 공고함 열람</span>
-              </Link>
+              {!isSupplierLocked && (
+                <Link
+                  href="/supplier/rfqs"
+                  className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm sm:text-base transition-all border border-white/10 whitespace-nowrap shrink-0"
+                >
+                  <span>외식 매장 견적 공고함 열람</span>
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -251,7 +280,17 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
           </p>
 
           <div className="pt-6 sm:pt-8 flex flex-wrap items-center justify-center gap-4">
-            {onSwitchView ? (
+            {isBuyerLocked ? (
+              <button
+                type="button"
+                disabled
+                title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
+                className="px-8 py-4 rounded-2xl bg-gray-200 text-gray-500 font-bold text-base sm:text-lg flex items-center space-x-2 whitespace-nowrap shrink-0 opacity-60 cursor-not-allowed"
+              >
+                <Lock className="w-5 h-5" />
+                <span>BUYER 메인 비활성화</span>
+              </button>
+            ) : onSwitchView ? (
               <button
                 type="button"
                 onClick={() => onSwitchView("buyer")}

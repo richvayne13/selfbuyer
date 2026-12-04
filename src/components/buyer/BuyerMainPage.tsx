@@ -247,8 +247,17 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-center">
-            {/* 판매자 화면 즉시 전환 버튼 */}
-            {onSwitchView ? (
+            {/* 판매자 화면 전환 버튼 (구매자 로그인 시 클릭 비활성화) */}
+            {currentUser?.role === "RESTAURANT" ? (
+              <button
+                type="button"
+                disabled
+                title="구매자 계정으로 로그인 중에는 공급·유통사 화면으로 전환할 수 없습니다."
+                className="px-3 py-1.5 bg-slate-700 text-slate-400 font-bold rounded-lg flex items-center gap-1 shrink-0 opacity-50 cursor-not-allowed"
+              >
+                <Briefcase className="w-3.5 h-3.5" /> 🔒 유통사(판매자) 화면
+              </button>
+            ) : onSwitchView ? (
               <button
                 type="button"
                 onClick={() => onSwitchView("supplier")}

@@ -11,6 +11,7 @@ import {
   LogOut,
   Sparkles,
   FileSpreadsheet,
+  Lock,
 } from "lucide-react";
 import BidTableLogo from "@/components/layout/BidTableLogo";
 import { NavbarNotificationBell } from "@/components/layout/NavbarNotificationBell";
@@ -55,7 +56,12 @@ export function Navbar() {
     router.push("/");
   };
 
+  const isBuyerLocked = currentUser?.role === "SUPPLIER";
+  const isSupplierLocked = currentUser?.role === "RESTAURANT";
+
   const handleNavMode = (targetMode: "buyer" | "supplier" | "service") => {
+    if (targetMode === "buyer" && isBuyerLocked) return;
+    if (targetMode === "supplier" && isSupplierLocked) return;
     setMobileMenuOpen(false);
     setCurrentView(targetMode);
     router.push(`/?view=${targetMode}`);
@@ -88,17 +94,28 @@ export function Navbar() {
               {/* 2. BUYER (이전 구매자 메인페이지) */}
               <button
                 type="button"
+                disabled={isBuyerLocked}
                 onClick={() => handleNavMode("buyer")}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  currentView === "buyer"
-                    ? "bg-blue-600 text-white shadow-sm ring-2 ring-blue-600/20"
-                    : "text-gray-700 hover:text-blue-600 hover:bg-blue-50/80"
+                title={
+                  isBuyerLocked
+                    ? "공급·유통사 계정으로 로그인 중에는 구매자 메뉴를 사용할 수 없습니다."
+                    : "BUYER 매장 사장님 화면"
+                }
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 ${
+                  isBuyerLocked
+                    ? "opacity-40 cursor-not-allowed text-gray-400 bg-gray-100"
+                    : currentView === "buyer"
+                    ? "bg-blue-600 text-white shadow-sm ring-2 ring-blue-600/20 cursor-pointer"
+                    : "text-gray-700 hover:text-blue-600 hover:bg-blue-50/80 cursor-pointer"
                 }`}
               >
+                {isBuyerLocked && <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
                 <span>BUYER</span>
                 <span
                   className={`text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${
-                    currentView === "buyer"
+                    isBuyerLocked
+                      ? "bg-gray-200 text-gray-500"
+                      : currentView === "buyer"
                       ? "bg-white/20 text-white"
                       : "bg-blue-50 text-blue-600 border border-blue-200"
                   }`}
@@ -110,17 +127,28 @@ export function Navbar() {
               {/* 3. SUPPLIER (이전 판매자 메인페이지) */}
               <button
                 type="button"
+                disabled={isSupplierLocked}
                 onClick={() => handleNavMode("supplier")}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  currentView === "supplier"
-                    ? "bg-[#272a2e] text-white shadow-sm ring-2 ring-gray-900/20"
-                    : "text-gray-700 hover:text-gray-950 hover:bg-gray-100"
+                title={
+                  isSupplierLocked
+                    ? "구매자 계정으로 로그인 중에는 공급·유통사 메뉴를 사용할 수 없습니다."
+                    : "SUPPLIER 공급·유통사 화면"
+                }
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 ${
+                  isSupplierLocked
+                    ? "opacity-40 cursor-not-allowed text-gray-400 bg-gray-100"
+                    : currentView === "supplier"
+                    ? "bg-[#272a2e] text-white shadow-sm ring-2 ring-gray-900/20 cursor-pointer"
+                    : "text-gray-700 hover:text-gray-950 hover:bg-gray-100 cursor-pointer"
                 }`}
               >
+                {isSupplierLocked && <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
                 <span>SUPPLIER</span>
                 <span
                   className={`text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${
-                    currentView === "supplier"
+                    isSupplierLocked
+                      ? "bg-gray-200 text-gray-500"
+                      : currentView === "supplier"
                       ? "bg-white/20 text-emerald-300"
                       : "bg-zinc-100 text-zinc-700 border border-zinc-200"
                   }`}
@@ -232,43 +260,59 @@ export function Navbar() {
 
               <button
                 type="button"
+                disabled={isBuyerLocked}
                 onClick={() => handleNavMode("buyer")}
                 className={`w-full text-left px-3 py-2.5 rounded-xl font-bold text-sm flex items-center justify-between transition-all ${
-                  currentView === "buyer"
+                  isBuyerLocked
+                    ? "opacity-40 cursor-not-allowed bg-gray-100 text-gray-400"
+                    : currentView === "buyer"
                     ? "bg-blue-600 text-white"
                     : "text-gray-700 hover:bg-blue-50 hover:text-blue-600"
                 }`}
               >
-                <span>BUYER</span>
+                <span className="flex items-center gap-1.5">
+                  {isBuyerLocked && <Lock className="w-3.5 h-3.5" />}
+                  <span>BUYER</span>
+                </span>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                    currentView === "buyer"
+                    isBuyerLocked
+                      ? "bg-gray-200 text-gray-500"
+                      : currentView === "buyer"
                       ? "bg-white/20 text-white"
                       : "bg-blue-50 text-blue-600"
                   }`}
                 >
-                  구매자 메인 대시보드
+                  {isBuyerLocked ? "접근 제한" : "구매자 메인 대시보드"}
                 </span>
               </button>
 
               <button
                 type="button"
+                disabled={isSupplierLocked}
                 onClick={() => handleNavMode("supplier")}
                 className={`w-full text-left px-3 py-2.5 rounded-xl font-bold text-sm flex items-center justify-between transition-all ${
-                  currentView === "supplier"
+                  isSupplierLocked
+                    ? "opacity-40 cursor-not-allowed bg-gray-100 text-gray-400"
+                    : currentView === "supplier"
                     ? "bg-[#272a2e] text-white"
                     : "text-gray-700 hover:bg-zinc-100 hover:text-zinc-900"
                 }`}
               >
-                <span>SUPPLIER</span>
+                <span className="flex items-center gap-1.5">
+                  {isSupplierLocked && <Lock className="w-3.5 h-3.5" />}
+                  <span>SUPPLIER</span>
+                </span>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                    currentView === "supplier"
+                    isSupplierLocked
+                      ? "bg-gray-200 text-gray-500"
+                      : currentView === "supplier"
                       ? "bg-white/20 text-emerald-300"
                       : "bg-zinc-100 text-zinc-700"
                   }`}
                 >
-                  판매자 메인 대시보드
+                  {isSupplierLocked ? "접근 제한" : "판매자 메인 대시보드"}
                 </span>
               </button>
 
