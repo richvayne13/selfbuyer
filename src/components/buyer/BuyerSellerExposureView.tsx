@@ -5,6 +5,7 @@ import { useRole } from "@/contexts/RoleContext";
 import { BUYER_BADGE_STYLES, getEarnedBadgeStyle, getRevenueTierStyle } from "@/lib/auth-storage";
 import { UnifiedRfq } from "@/lib/unified-rfq-store";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
+import { PrRow } from "@/components/buyer/BuyerPurchaseRequest";
 import {
   Eye,
   ArrowLeft,
@@ -22,6 +23,7 @@ import {
 
 interface BuyerSellerExposureViewProps {
   submittedRfq?: UnifiedRfq | null;
+  draftRows?: PrRow[];
   selectedItems?: SelectedPurchaseItem[];
   onBackToPR: () => void;
   onProceedToOptimalQuote: () => void;
@@ -39,6 +41,7 @@ const NEIGHBOR_STORES = [
 
 export function BuyerSellerExposureView({
   submittedRfq,
+  draftRows = [],
   selectedItems = [],
   onBackToPR,
   onProceedToOptimalQuote,
@@ -78,28 +81,43 @@ export function BuyerSellerExposureView({
         : null
     : "안심결제 진행 (0/3회)";
 
-  // 구매요청서(PR)에 담긴 품목 리스트
+  // 구매요청서(PR)에 담긴 품목 리스트 (3단계 입력 kg/단위/스펙을 100% 동일하게 반영)
   const myWantedItems = submittedRfq?.rfq_items?.length
     ? submittedRfq.rfq_items.map((it) => ({
         name: it.standard_items.item_name,
-        spec: [it.brand, it.grade, it.storage_type]
-          .filter((v) => v && v !== "상관없음")
-          .join(" · "),
-        qty: `${it.monthly_qty.toLocaleString()}${it.standard_items.base_unit}`,
-      }))
-    : selectedItems.length > 0
-      ? selectedItems.map((it) => ({
-          name: it.itemName,
-          spec: [it.defaultBrand, it.defaultGrade]
+        spec:
+          [it.brand, it.grade, it.storage_type]
             .filter((v) => v && v !== "상관없음")
-            .join(" · "),
-          qty: "300kg",
-        }))
-      : [
-          { name: "살치", spec: "엑셀(EXCEL) · 초이스", qty: "300kg" },
-          { name: "차돌박이", spec: "초이스", qty: "300kg" },
-          { name: "채끝", spec: "상관없음", qty: "300kg" },
-        ];
+            .join(" · ") || "상관없음",
+        qty: `${Number(it.monthly_qty).toLocaleString()}${it.standard_items.base_unit}`,
+      }))
+    : draftRows.length > 0
+      ? draftRows.map((row) => {
+          const finalBrand =
+            row.brand === "직접 입력" ? row.customBrand?.trim() || "상관없음" : row.brand;
+          const finalGrade =
+            row.grade === "직접 입력" ? row.customGrade?.trim() || "상관없음" : row.grade;
+          const qtyNum = Number(row.monthlyQty) || 0;
+          return {
+            name: row.itemName,
+            spec:
+              [finalBrand, finalGrade, row.storageType]
+                .filter((v) => v && v !== "상관없음")
+                .join(" · ") || "상관없음",
+            qty: `${qtyNum.toLocaleString()}${row.unit}`,
+          };
+        })
+      : selectedItems.length > 0
+        ? selectedItems.map((it) => ({
+            name: it.itemName,
+            spec: "상관없음",
+            qty: "100kg",
+          }))
+        : [
+            { name: "살치", spec: "상관없음", qty: "100kg" },
+            { name: "차돌박이", spec: "상관없음", qty: "100kg" },
+            { name: "채끝", spec: "상관없음", qty: "100kg" },
+          ];
 
   return (
     <div className="min-h-[80vh] bg-slate-50/70 pb-20">

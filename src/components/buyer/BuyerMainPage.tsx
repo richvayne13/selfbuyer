@@ -10,7 +10,7 @@ import {
   BuyerItemSelection,
   SelectedPurchaseItem,
 } from "@/components/buyer/BuyerItemSelection";
-import { BuyerPurchaseRequest } from "@/components/buyer/BuyerPurchaseRequest";
+import { BuyerPurchaseRequest, PrRow } from "@/components/buyer/BuyerPurchaseRequest";
 import { BuyerSellerExposureView } from "@/components/buyer/BuyerSellerExposureView";
 import { BuyerOptimalQuoteView } from "@/components/buyer/BuyerOptimalQuoteView";
 import { UnifiedRfq } from "@/lib/unified-rfq-store";
@@ -116,6 +116,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
     "signup" | "items" | "pr" | "seller-preview" | "optimal-quote" | "dashboard"
   >("signup");
   const [selectedPrItems, setSelectedPrItems] = useState<SelectedPurchaseItem[]>([]);
+  const [prDraftRows, setPrDraftRows] = useState<PrRow[]>([]);
   const [submittedPrRfq, setSubmittedPrRfq] = useState<UnifiedRfq | null>(null);
   const [selectedRegion, setSelectedRegion] = useState("서울 종로구");
   const [searchWord, setSearchWord] = useState("");
@@ -296,6 +297,24 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
           }}
           onProceedToPR={(items) => {
             setSelectedPrItems(items);
+            setPrDraftRows((prev) =>
+              items.map((item, idx) => {
+                const existing = prev.find(
+                  (r) => r.itemName.trim() === item.itemName.trim()
+                );
+                if (existing) return existing;
+                return {
+                  id: `pr-row-${idx}-${item.itemName}`,
+                  category: item.category || "육류",
+                  itemName: item.itemName,
+                  brand: "상관없음",
+                  grade: "상관없음",
+                  storageType: "상관없음",
+                  monthlyQty: "100",
+                  unit: "kg",
+                };
+              })
+            );
             setBuyerStage("pr");
             if (typeof window !== "undefined") {
               window.scrollTo({ top: 0, behavior: "smooth" });
@@ -306,6 +325,9 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
         /* 구매자 화면 3: 구매요청서 (PR / 견적 희망서) */
         <BuyerPurchaseRequest
           selectedItems={selectedPrItems}
+          draftRows={prDraftRows}
+          onDraftRowsChange={setPrDraftRows}
+          onRfqSubmitted={setSubmittedPrRfq}
           onBackToItems={() => {
             setBuyerStage("items");
             if (typeof window !== "undefined") {
@@ -330,6 +352,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
         /* 구매자 화면 4: 공급사(Seller) 화면에 노출되는 내 매장 현황 */
         <BuyerSellerExposureView
           submittedRfq={submittedPrRfq}
+          draftRows={prDraftRows}
           selectedItems={selectedPrItems}
           onBackToPR={() => {
             setBuyerStage("pr");
@@ -348,6 +371,7 @@ export function BuyerMainPage({ onSwitchView }: BuyerMainPageProps) {
         /* 구매자 화면 5: 도착한 견적 최적안 정리 & 거래처 확정 */
         <BuyerOptimalQuoteView
           submittedRfq={submittedPrRfq}
+          draftRows={prDraftRows}
           selectedItems={selectedPrItems}
           onBackToSellerPreview={() => {
             setBuyerStage("seller-preview");

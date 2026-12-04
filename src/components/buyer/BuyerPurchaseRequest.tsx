@@ -35,7 +35,7 @@ import {
   Check,
 } from "lucide-react";
 
-interface PrRow {
+export interface PrRow {
   id: string;
   category: string;
   itemName: string;
@@ -95,30 +95,46 @@ const MIN_VALID_MARK_INDICES = [0, 1, 2, 3, 5, 8, 10];
 
 const WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"];
 const DELIVERY_TIME_OPTIONS = [
-  "오전 10시 전 (새벽/아침)",
-  "오후 2시~5시 (브레이크타임)",
+  "상관없음",
+  "새벽 배송 (00:00 ~ 06:00)",
+  "이른 아침 (06:00 ~ 09:00)",
+  "오전 (09:00 ~ 12:00)",
+  "점심 시간대 (12:00 ~ 14:00)",
+  "오후 브레이크타임 (14:00 ~ 17:00)",
+  "저녁 시간대 (17:00 ~ 20:00)",
+  "야간 · 마감 후 (20:00 ~ 24:00)",
   "배송 시간 협의 가능",
 ];
 const PAYMENT_TERM_OPTIONS = [
+  "상관없음",
   "셀프바이어 안심결제 (초기 3회)",
   "월말 정산 (후불)",
   "익월 10일 정산",
   "인수 즉시 결제 (카드/계좌이체)",
 ];
 const ORIGIN_PREF_OPTIONS = [
-  "상관없음 (단가·품질 우선)",
+  "상관없음",
   "국내산(한우/한돈) 우선",
   "미국산 선호",
   "호주산 선호",
 ];
 const PROCESSING_TYPE_OPTIONS = [
+  "상관없음",
   "원육(박스) 그대로 납품",
   "매장 규격 세절·손질 희망",
   "진공 소분 포장 (1~2kg)",
 ];
+const SAMPLE_REQUEST_OPTIONS = [
+  "상관없음",
+  "샘플 선요청 (테스트 희망)",
+  "샘플 불필요",
+] as const;
 
 interface BuyerPurchaseRequestProps {
   selectedItems: SelectedPurchaseItem[];
+  draftRows?: PrRow[];
+  onDraftRowsChange?: (rows: PrRow[]) => void;
+  onRfqSubmitted?: (rfq: UnifiedRfq) => void;
   onBackToItems: () => void;
   onGoToDashboard?: () => void;
   onProceedToSellerPreview?: (rfq: UnifiedRfq) => void;
@@ -126,6 +142,9 @@ interface BuyerPurchaseRequestProps {
 
 export function BuyerPurchaseRequest({
   selectedItems,
+  draftRows,
+  onDraftRowsChange,
+  onRfqSubmitted,
   onBackToItems,
   onGoToDashboard,
   onProceedToSellerPreview,
@@ -145,8 +164,12 @@ export function BuyerPurchaseRequest({
     currentUser?.role === "RESTAURANT" ? currentUser.name : "제이앤디"
   );
 
-  // 선택된 품목 -> PR 행으로 초기화 (회의 화이트보드 예시 그대로 반영)
+  // 선택된 품목 + 기존 작성 중이던 draftRows 병합 (1~5단계 전 구간 kg 단가/수량 100% 일관성 유지)
   const initialRows: PrRow[] = useMemo(() => {
+    if (draftRows && draftRows.length > 0 && selectedItems.length === 0) {
+      return draftRows;
+    }
+
     const source =
       selectedItems.length > 0
         ? selectedItems
@@ -154,14 +177,14 @@ export function BuyerPurchaseRequest({
             {
               category: "육류",
               itemName: "살치",
-              defaultBrand: "엑셀(EXCEL)",
-              defaultGrade: "초이스(Choice)",
+              defaultBrand: "상관없음",
+              defaultGrade: "상관없음",
             },
             {
               category: "육류",
               itemName: "차돌박이",
               defaultBrand: "상관없음",
-              defaultGrade: "초이스(Choice)",
+              defaultGrade: "상관없음",
             },
             {
               category: "육류",
@@ -171,19 +194,42 @@ export function BuyerPurchaseRequest({
             },
           ];
 
-    return source.map((item, idx) => ({
-      id: `pr-row-${idx}-${item.itemName}`,
-      category: item.category || "육류",
-      itemName: item.itemName,
-      brand: item.defaultBrand || "상관없음",
-      grade: item.defaultGrade || "상관없음",
-      storageType: "상관없음",
-      monthlyQty: "300",
-      unit: "kg",
-    }));
-  }, [selectedItems]);
+    return source.map((item, idx) => {
+      const existing = draftRows?.find(
+        (d) => d.itemName.trim() === item.itemName.trim()
+      );
+      if (existing) return existing;
+      return {
+        id: `pr-row-${idx}-${item.itemName}`,
+        category: item.category || "육류",
+        itemName: item.itemName,
+        brand: "상관없음",
+        grade: "상관없음",
+        storageType: "상관없음",
+        monthlyQty: "100",
+        unit: "kg",
+      };
+    });
+  }, [selectedItems, draftRows]);
 
-  const [rows, setRows] = useState<PrRow[]>(initialRows);
+  const [rows, setRowsState] = useState<PrRow[]>(initialRows);
+
+  // rows 변경 시 상위 1~5단계 단일 상태(prDraftRows)에 즉시 동기화하여 단계 이동 시 kg 불일치 원천 차단
+  const setRows = (updater: PrRow[] | ((prev: PrRow[]) => PrRow[])) => {
+    setRowsState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      onDraftRowsChange?.(next);
+      return next;
+    });
+  };
+
+  // 최초 마운트 시 상위 draftRows가 비어있으면 초기 rows 동기화
+  useEffect(() => {
+    if (!draftRows || draftRows.length === 0) {
+      onDraftRowsChange?.(rows);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 핵심 필수 옵션 2종 (슬라이더 기반 설정)
   const supabase = useMemo(() => createClient(), []);
@@ -212,21 +258,22 @@ export function BuyerPurchaseRequest({
     [minValidIndex]
   );
 
-  // 추가 거래 조건 4종 (전부 토글 버튼 UI)
-  const [selectedDeliveryDays, setSelectedDeliveryDays] = useState<string[]>(["화", "목", "토"]);
+  // 추가 거래 조건 4종 (전부 토글 버튼 UI, 최초 진입 시 모두 '상관없음' 기본값)
+  const [selectedDeliveryDays, setSelectedDeliveryDays] = useState<string[]>([]);
   const [deliveryTimeSlot, setDeliveryTimeSlot] = useState(DELIVERY_TIME_OPTIONS[0]);
-  const [paymentTerms, setPaymentTerms] = useState(
-    currentUser?.safePayOptIn ? PAYMENT_TERM_OPTIONS[0] : PAYMENT_TERM_OPTIONS[1]
-  );
+  const [paymentTerms, setPaymentTerms] = useState(PAYMENT_TERM_OPTIONS[0]);
   const [originPreference, setOriginPreference] = useState(ORIGIN_PREF_OPTIONS[0]);
   const [processingType, setProcessingType] = useState(PROCESSING_TYPE_OPTIONS[0]);
-  const [sampleRequested, setSampleRequested] = useState(true);
+  const [sampleOption, setSampleOption] = useState<(typeof SAMPLE_REQUEST_OPTIONS)[number]>(
+    SAMPLE_REQUEST_OPTIONS[0]
+  );
+  const sampleRequested = sampleOption === "샘플 선요청 (테스트 희망)";
   const [specialNote, setSpecialNote] = useState("");
 
   const toggleDeliveryDay = (day: string) => {
     setSelectedDeliveryDays((prev) => {
       if (prev.includes(day)) {
-        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+        return prev.filter((d) => d !== day);
       }
       return WEEKDAYS.filter((w) => w === day || prev.includes(w));
     });
@@ -394,6 +441,9 @@ export function BuyerPurchaseRequest({
         ? currentUser.id
         : "b0000000-0000-0000-0000-000000000001";
 
+    const finalDeliveryDays =
+      selectedDeliveryDays.length > 0 ? selectedDeliveryDays : ["상관없음"];
+
     // 1. Supabase public.rfqs 실시간 저장 (가입한 모든 셀러 화면에 즉시 노출!)
     let dbRfqId: string | null = null;
     try {
@@ -404,7 +454,7 @@ export function BuyerPurchaseRequest({
           title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
           region: regionValue,
           contract_months: currentMinValid.months,
-          delivery_days: selectedDeliveryDays,
+          delivery_days: finalDeliveryDays,
           payment_terms: paymentTerms,
           deadline: deadlineDate.toISOString(),
           status: "OPEN",
@@ -433,7 +483,7 @@ export function BuyerPurchaseRequest({
         title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
         region: regionValue,
         contract_months: currentMinValid.months,
-        delivery_days: selectedDeliveryDays,
+        delivery_days: finalDeliveryDays,
         payment_terms: paymentTerms,
         deadline: deadlineDate.toISOString(),
         quote_accept_period: quoteAcceptPeriod,
@@ -473,6 +523,7 @@ export function BuyerPurchaseRequest({
 
     const finalRfq = dbRfqId ? { ...created, id: dbRfqId } : created;
     setSubmittedRfq(finalRfq);
+    onRfqSubmitted?.(finalRfq);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("selfbuyer:rfq_updated", { detail: finalRfq }));
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -928,8 +979,8 @@ export function BuyerPurchaseRequest({
                           </select>
                         </td>
 
-                        {/* 월 평균 사용량 (필수 Bold) */}
-                        <td className="py-3 px-2.5">
+                        {/* 월 평균 사용량 (필수 Bold · 원클릭 프리셋 + 직접 입력 + 주간 환산 자동표시) */}
+                        <td className="py-3 px-2.5 space-y-1.5">
                           <div className="flex items-center gap-1">
                             <input
                               type="number"
@@ -937,7 +988,7 @@ export function BuyerPurchaseRequest({
                               required
                               value={row.monthlyQty}
                               onChange={(e) => updateRow(row.id, { monthlyQty: e.target.value })}
-                              placeholder="300"
+                              placeholder="100"
                               className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 font-mono font-black text-right text-slate-950 focus:outline-none focus:border-blue-500"
                             />
                             <select
@@ -952,6 +1003,31 @@ export function BuyerPurchaseRequest({
                               <option value="팩">팩</option>
                             </select>
                           </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {[30, 50, 100, 200, 300].map((preset) => {
+                              const active = Number(row.monthlyQty) === preset;
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => updateRow(row.id, { monthlyQty: String(preset) })}
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border transition cursor-pointer ${
+                                    active
+                                      ? "bg-blue-600 text-white border-blue-600"
+                                      : "bg-slate-50 text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {Number(row.monthlyQty) > 0 && (
+                            <p className="text-[10px] text-slate-400 font-medium">
+                              주 평균 약 {Math.max(1, Math.round(Number(row.monthlyQty) / 4))}
+                              {row.unit}
+                            </p>
+                          )}
                         </td>
 
                         {/* 삭제 */}
@@ -1138,7 +1214,7 @@ export function BuyerPurchaseRequest({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            {/* 1. 희망 배송 주기(월~일 토글 버튼) & 시간대 */}
+            {/* 1. 희망 배송 주기(상관없음 + 월~일 토글 버튼) & 시간대 */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="font-black text-slate-900 flex items-center gap-1.5">
@@ -1146,46 +1222,62 @@ export function BuyerPurchaseRequest({
                   <span>희망 배송 요일 &amp; 시간대</span>
                 </label>
                 <span className="text-[11px] font-extrabold text-blue-600">
-                  주 {selectedDeliveryDays.length}회 ({selectedDeliveryDays.join("·")})
+                  {selectedDeliveryDays.length === 0
+                    ? "상관없음"
+                    : `주 ${selectedDeliveryDays.length}회 (${selectedDeliveryDays.join("·")})`}
                 </span>
               </div>
-              <div className="grid grid-cols-7 gap-1.5">
-                {WEEKDAYS.map((day) => {
-                  const active = selectedDeliveryDays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() => toggleDeliveryDay(day)}
-                      className={`py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer ${
-                        active
-                          ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-300"
-                          : "bg-white text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDeliveryDays([])}
+                  className={`px-3 py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer shrink-0 ${
+                    selectedDeliveryDays.length === 0
+                      ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-300"
+                      : "bg-white text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
+                  }`}
+                >
+                  상관없음
+                </button>
+                <div className="grid grid-cols-7 gap-1 flex-1">
+                  {WEEKDAYS.map((day) => {
+                    const active = selectedDeliveryDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => toggleDeliveryDay(day)}
+                        className={`py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer ${
+                          active
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-300"
+                            : "bg-white text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
+                        }`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {DELIVERY_TIME_OPTIONS.map((slot) => {
-                  const active = deliveryTimeSlot === slot;
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => setDeliveryTimeSlot(slot)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                        active
-                          ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
-                      }`}
-                    >
+              <div className="pt-1 space-y-1">
+                <label className="text-[11px] font-extrabold text-slate-600 block">
+                  희망 배송 시간대 선택
+                </label>
+                <select
+                  value={deliveryTimeSlot}
+                  onChange={(e) => setDeliveryTimeSlot(e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs font-extrabold transition focus:outline-none focus:border-blue-500 cursor-pointer ${
+                    deliveryTimeSlot === "상관없음"
+                      ? "bg-white border-slate-200 text-slate-600"
+                      : "bg-blue-50 border-blue-400 text-blue-800 ring-1 ring-blue-200"
+                  }`}
+                >
+                  {DELIVERY_TIME_OPTIONS.map((slot) => (
+                    <option key={slot} value={slot}>
                       {slot}
-                    </button>
-                  );
-                })}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -1274,20 +1366,30 @@ export function BuyerPurchaseRequest({
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => setSampleRequested((prev) => !prev)}
-                className={`w-full px-3 py-2.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer flex items-center justify-between ${
-                  sampleRequested
-                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                    : "bg-white text-slate-500 border-slate-200 hover:border-blue-300"
-                }`}
-              >
-                <span>계약 전 샘플 육류(테스트) 선요청</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20">
-                  {sampleRequested ? "ON ✓" : "OFF"}
+              <div className="pt-1 space-y-1.5">
+                <span className="text-[11px] font-extrabold text-slate-600 block">
+                  계약 전 샘플 육류(테스트) 요청
                 </span>
-              </button>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SAMPLE_REQUEST_OPTIONS.map((opt) => {
+                    const active = sampleOption === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setSampleOption(opt)}
+                        className={`px-2.5 py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer text-center ${
+                          active
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-200"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-blue-300"
+                        }`}
+                      >
+                        {opt === "샘플 선요청 (테스트 희망)" ? "샘플 선요청" : opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
 import { UnifiedRfq } from "@/lib/unified-rfq-store";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
+import { PrRow } from "@/components/buyer/BuyerPurchaseRequest";
 import {
   Award,
   ArrowLeft,
@@ -114,6 +115,7 @@ function estimateBasePrice(itemName: string): number {
 
 interface BuyerOptimalQuoteViewProps {
   submittedRfq?: UnifiedRfq | null;
+  draftRows?: PrRow[];
   selectedItems?: SelectedPurchaseItem[];
   onBackToSellerPreview: () => void;
   onRestartFlow?: () => void;
@@ -121,6 +123,7 @@ interface BuyerOptimalQuoteViewProps {
 
 export function BuyerOptimalQuoteView({
   submittedRfq,
+  draftRows = [],
   selectedItems = [],
   onBackToSellerPreview,
   onRestartFlow,
@@ -131,56 +134,73 @@ export function BuyerOptimalQuoteView({
     submittedRfq?.profiles?.company_name ||
     (currentUser?.role === "RESTAURANT" ? currentUser.name : "제이앤디");
 
-  // PR 품목 기반 도착 견적 매트릭스 생성
+  // PR 품목 기반 도착 견적 매트릭스 생성 (3~4단계와 kg/단위/스펙 100% 일치 보장)
   const quoteRows: QuoteItemRow[] = useMemo(() => {
     const rawItems = submittedRfq?.rfq_items?.length
       ? submittedRfq.rfq_items.map((it) => ({
           id: it.id,
           category: it.standard_items.category || "육류",
           itemName: it.standard_items.item_name,
-          spec: [it.brand, it.grade, it.storage_type]
-            .filter((v) => v && v !== "상관없음")
-            .join(" / ") || "상관없음",
-          monthlyQty: it.monthly_qty || 300,
-          unit: it.standard_items.base_unit || "kg",
-        }))
-      : selectedItems.length > 0
-        ? selectedItems.map((it, idx) => ({
-            id: `sel-${idx}-${it.itemName}`,
-            category: it.category || "육류",
-            itemName: it.itemName,
-            spec: [it.defaultBrand, it.defaultGrade]
+          spec:
+            [it.brand, it.grade, it.storage_type]
               .filter((v) => v && v !== "상관없음")
               .join(" / ") || "상관없음",
-            monthlyQty: 300,
-            unit: "kg",
-          }))
-        : [
-            {
-              id: "default-1",
-              category: "육류",
-              itemName: "살치",
-              spec: "엑셀(EXCEL) / 초이스 / 상관없음",
-              monthlyQty: 300,
+          monthlyQty: Number(it.monthly_qty) || 1,
+          unit: it.standard_items.base_unit || "kg",
+        }))
+      : draftRows.length > 0
+        ? draftRows.map((row) => {
+            const finalBrand =
+              row.brand === "직접 입력" ? row.customBrand?.trim() || "상관없음" : row.brand;
+            const finalGrade =
+              row.grade === "직접 입력" ? row.customGrade?.trim() || "상관없음" : row.grade;
+            return {
+              id: row.id,
+              category: row.category || "육류",
+              itemName: row.itemName,
+              spec:
+                [finalBrand, finalGrade, row.storageType]
+                  .filter((v) => v && v !== "상관없음")
+                  .join(" / ") || "상관없음",
+              monthlyQty: Math.max(1, Number(row.monthlyQty) || 100),
+              unit: row.unit || "kg",
+            };
+          })
+        : selectedItems.length > 0
+          ? selectedItems.map((it, idx) => ({
+              id: `sel-${idx}-${it.itemName}`,
+              category: it.category || "육류",
+              itemName: it.itemName,
+              spec: "상관없음",
+              monthlyQty: 100,
               unit: "kg",
-            },
-            {
-              id: "default-2",
-              category: "육류",
-              itemName: "차돌박이",
-              spec: "상관없음 / 초이스 / 상관없음",
-              monthlyQty: 300,
-              unit: "kg",
-            },
-            {
-              id: "default-3",
-              category: "육류",
-              itemName: "채끝",
-              spec: "상관없음 / 상관없음 / 상관없음",
-              monthlyQty: 300,
-              unit: "kg",
-            },
-          ];
+            }))
+          : [
+              {
+                id: "default-1",
+                category: "육류",
+                itemName: "살치",
+                spec: "상관없음",
+                monthlyQty: 100,
+                unit: "kg",
+              },
+              {
+                id: "default-2",
+                category: "육류",
+                itemName: "차돌박이",
+                spec: "상관없음",
+                monthlyQty: 100,
+                unit: "kg",
+              },
+              {
+                id: "default-3",
+                category: "육류",
+                itemName: "채끝",
+                spec: "상관없음",
+                monthlyQty: 100,
+                unit: "kg",
+              },
+            ];
 
     // 각 품목별로 공급사마다 현실적인 단가 편차 부여 (최저가 조합이 자연스럽게 형성되도록)
     const multipliersByRow = [
@@ -204,7 +224,7 @@ export function BuyerOptimalQuoteView({
         },
       };
     });
-  }, [submittedRfq, selectedItems]);
+  }, [submittedRfq, draftRows, selectedItems]);
 
   // 품목별 선택된 공급사 맵 (중복/교차 선택 가능!)
   const [selection, setSelection] = useState<Record<string, string>>({});

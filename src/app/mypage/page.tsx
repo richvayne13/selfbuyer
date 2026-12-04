@@ -1,42 +1,208 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
-import { formatNumber, formatPrice } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
 import { getUnifiedRfqs, UnifiedRfq } from "@/lib/unified-rfq-store";
+import { formatPrice } from "@/lib/utils";
 import {
   User,
   Store,
   Truck,
   ShieldCheck,
-  Calendar,
+  LogOut,
+  FileText,
+  Gavel,
+  FileCheck2,
+  Plus,
+  ChevronRight,
+  RefreshCw,
   MapPin,
   Phone,
   Mail,
-  FileText,
-  LogOut,
-  ChevronRight,
-  TrendingDown,
-  CheckCircle2,
-  Clock,
-  Scale,
-  PlusCircle,
-  Receipt,
-  Sparkles,
-  Edit3,
+  Building2,
+  MessageSquare,
+  Users,
 } from "lucide-react";
+
+interface LiveBidSummary {
+  id: string;
+  rfqId: string;
+  rfqTitle: string;
+  buyerName: string;
+  supplierName: string;
+  monthlyTotal: number;
+  moqAmount: number;
+  createdAt: string;
+}
+
+interface ContractSummary {
+  id: string;
+  supplierName: string;
+  startDate: string;
+  endDate: string;
+  itemCount: number;
+}
 
 export default function MyPage() {
   const router = useRouter();
   const { currentUser, logout } = useRole();
-  const [activeTab, setActiveTab] = useState("rfqs");
+  const supabase = useMemo(() => createClient(), []);
+
   const [rfqs, setRfqs] = useState<UnifiedRfq[]>([]);
+  const [bids, setBids] = useState<LiveBidSummary[]>([]);
+  const [contracts, setContracts] = useState<ContractSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const loadMyData = useCallback(async () => {
+    if (!currentUser) return;
+    setLoading(true);
+    try {
+      const localRfqs = getUnifiedRfqs();
+      const rfqMap = new Map<string, UnifiedRfq>();
+      localRfqs.forEach((r) => rfqMap.set(r.id, r));
+
+      const bidList: LiveBidSummary[] = [];
+      const seenBidIds = new Set<string>();
+      const contractList: ContractSummary[] = [];
+
+      // 1. Supabase 실데이터 조회
+      try {
+        const [{ data: dbRfqs }, { data: dbBids }, { data: dbContracts }] = await Promise.all([
+          supabase
+            .from("rfqs")
+            .select(
+              "*, profiles(company_name, address), rfq_items(id, monthly_qty, standard_items(item_name, base_unit, category))"
+            )
+            .order("created_at", { ascending: false })
+            .limit(20),
+          supabase
+            .from("bids")
+            .select(
+              "id, rfq_id, supplier_id, moq_amount, created_at, profiles(company_name), rfqs(title, profiles(company_name)), bid_items(package_price, package_weight, rfq_items(monthly_qty))"
+            )
+            .order("created_at", { ascending: false })
+            .limit(20),
+          supabase
+            .from("contracts")
+            .select("id, start_date, end_date, contract_items, profiles(company_name)")
+            .order("created_at", { ascending: false })
+            .limit(10),
+        ]);
+
+        for (const r of (dbRfqs || []) as any[]) {
+          if (!rfqMap.has(r.id)) {
+            rfqMap.set(r.id, {
+              id: r.id,
+              restaurant_id: r.restaurant_id,
+              title: r.title,
+              region: r.region || "",
+              contract_months: r.contract_months || 3,
+              delivery_days: r.delivery_days || [],
+              payment_terms: r.payment_terms || "상관없음",
+              deadline: r.deadline,
+              status: r.status || "OPEN",
+              created_at: r.created_at,
+              quote_accept_period: r.quote_accept_period,
+              min_valid_period: r.min_valid_period,
+              profiles: {
+                company_name: r.profiles?.company_name || "구매자 매장",
+                address: r.profiles?.address || r.region,
+              },
+              rfq_items: (r.rfq_items || []).map((it: any) => ({
+                id: it.id,
+                rfq_id: r.id,
+                standard_item_id: it.standard_item_id || it.id,
+                monthly_qty: Number(it.monthly_qty) || 0,
+                current_unit_price: null,
+                standard_items: {
+                  item_name: it.standard_items?.item_name || "식자재",
+                  base_unit: it.standard_items?.base_unit || "kg",
+                  category: it.standard_items?.category || "육류",
+                },
+              })),
+              bids: [],
+            });
+          }
+        }
+
+        for (const b of (dbBids || []) as any[]) {
+          if (seenBidIds.has(b.id)) continue;
+          seenBidIds.add(b.id);
+          let total = 0;
+          for (const bi of b.bid_items || []) {
+            const unit = (Number(bi.package_price) || 0) / (Number(bi.package_weight) || 1);
+            total += unit * (Number(bi.rfq_items?.monthly_qty) || 1);
+          }
+          bidList.push({
+            id: b.id,
+            rfqId: b.rfq_id,
+            rfqTitle: b.rfqs?.title || "구매요청서",
+            buyerName: b.rfqs?.profiles?.company_name || "구매자 매장",
+            supplierName: b.profiles?.company_name || "공급사",
+            monthlyTotal: Math.round(total),
+            moqAmount: Number(b.moq_amount) || 0,
+            createdAt: b.created_at,
+          });
+        }
+
+        for (const c of (dbContracts || []) as any[]) {
+          contractList.push({
+            id: c.id,
+            supplierName: c.profiles?.company_name || "계약 공급사",
+            startDate: c.start_date || "-",
+            endDate: c.end_date || "-",
+            itemCount: Array.isArray(c.contract_items) ? c.contract_items.length : 0,
+          });
+        }
+      } catch {
+        // 오프라인 시 로컬 통합 스토어 사용
+      }
+
+      // 2. 로컬 통합 스토어 입찰 병합
+      for (const r of localRfqs) {
+        for (const lb of r.bids || []) {
+          if (seenBidIds.has(lb.id)) continue;
+          seenBidIds.add(lb.id);
+          let total = 0;
+          for (const bi of lb.bid_items || []) {
+            const rItem = r.rfq_items.find((ri) => ri.id === bi.rfq_item_id);
+            const unit = (Number(bi.package_price) || 0) / (Number(bi.package_weight) || 1);
+            total += unit * (rItem?.monthly_qty || 1);
+          }
+          bidList.push({
+            id: lb.id,
+            rfqId: r.id,
+            rfqTitle: r.title,
+            buyerName: r.profiles.company_name,
+            supplierName: lb.profiles?.company_name || "공급사",
+            monthlyTotal: Math.round(total),
+            moqAmount: Number(lb.moq_amount) || 0,
+            createdAt: lb.created_at,
+          });
+        }
+      }
+
+      const mergedRfqs = Array.from(rfqMap.values()).sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+      bidList.sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
+      setRfqs(mergedRfqs);
+      setBids(bidList);
+      setContracts(contractList);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser, supabase]);
 
   useEffect(() => {
-    setRfqs(getUnifiedRfqs());
-  }, []);
+    void loadMyData();
+  }, [loadMyData]);
 
   const handleLogout = () => {
     logout();
@@ -45,29 +211,27 @@ export default function MyPage() {
 
   if (!currentUser) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl border border-gray-200 p-8 max-w-sm w-full text-center space-y-4 shadow-xl">
-          <div className="w-14 h-14 bg-indigo-50 rounded-2xl flex items-center justify-center mx-auto text-[#6366F1]">
-            <User className="w-7 h-7" />
+      <div className="min-h-[75vh] flex items-center justify-center p-4 bg-slate-50">
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 max-w-sm w-full text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto text-blue-600">
+            <User className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-black text-gray-900">
-            로그인이 필요한 페이지입니다
-          </h2>
-          <p className="text-xs text-gray-500">
-            구매자(식당) 또는 판매자(유통사) 계정으로 로그인하시면 내 견적 내역과 입찰 현황을 확인하실 수 있습니다.
+          <h2 className="text-lg font-black text-slate-900">로그인이 필요합니다</h2>
+          <p className="text-xs text-slate-500">
+            로그인 후 내 정보와 진행 중인 견적·입찰 현황을 확인하세요.
           </p>
-          <div className="pt-2 space-y-2">
+          <div className="pt-1 space-y-2">
             <Link
               href="/login"
-              className="w-full block py-3 rounded-xl bg-[#6366F1] hover:bg-[#4F46E5] text-white font-bold text-xs transition-colors shadow-sm"
+              className="w-full block py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs transition"
             >
-              로그인하기
+              로그인
             </Link>
             <Link
-              href="/restaurant/register"
-              className="w-full block py-2.5 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50 transition-colors"
+              href="/buyer"
+              className="w-full block py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50 transition"
             >
-              회원가입하기
+              회원가입
             </Link>
           </div>
         </div>
@@ -75,355 +239,372 @@ export default function MyPage() {
     );
   }
 
-  return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
-      {/* 1. 상단 프로필 요약 카드 (개개인 커스텀 정보) */}
-      <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-        <div className="flex items-center space-x-4">
-          <div
-            className={`w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-black shadow-sm shrink-0 ${
-              currentUser.role === "RESTAURANT"
-                ? "bg-blue-100 text-blue-600"
-                : currentUser.role === "SUPPLIER"
-                ? "bg-indigo-100 text-indigo-600"
-                : "bg-emerald-100 text-emerald-600"
-            }`}
-          >
-            {currentUser.role === "RESTAURANT" && <Store className="w-8 h-8" />}
-            {currentUser.role === "SUPPLIER" && <Truck className="w-8 h-8" />}
-            {currentUser.role === "ADMIN" && <ShieldCheck className="w-8 h-8" />}
-          </div>
+  const roleLabel =
+    currentUser.role === "RESTAURANT"
+      ? "구매자"
+      : currentUser.role === "SUPPLIER"
+      ? "판매자"
+      : "관리자";
 
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-black text-gray-900">
-                {currentUser.name}
-              </h1>
-              <span
-                className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
+  const openRfqs = rfqs.filter((r) => r.status === "OPEN");
+
+  return (
+    <div className="min-h-[82vh] bg-slate-50/70 py-8 px-4 sm:px-6">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {/* 1. 내 계정 핵심 정보 */}
+        <section className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
                   currentUser.role === "RESTAURANT"
-                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                    ? "bg-blue-600 text-white"
                     : currentUser.role === "SUPPLIER"
-                    ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                    : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-900 text-white"
                 }`}
               >
-                {currentUser.badge || (currentUser.role === "RESTAURANT" ? "식당 구매자" : "유통사")}
-              </span>
+                {currentUser.role === "RESTAURANT" && <Store className="w-6 h-6" />}
+                {currentUser.role === "SUPPLIER" && <Truck className="w-6 h-6" />}
+                {currentUser.role === "ADMIN" && <ShieldCheck className="w-6 h-6" />}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-xl font-black text-slate-900">{currentUser.name}</h1>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-100 text-slate-700">
+                    {roleLabel}
+                  </span>
+                </div>
+                {currentUser.representative && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    대표자: {currentUser.representative}
+                  </p>
+                )}
+              </div>
             </div>
 
-            <p className="text-xs text-gray-500">
-              {currentUser.description || "견적식탁 인증 회원"}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400 pt-1">
-              <span className="flex items-center text-gray-600">
-                <Mail className="w-3.5 h-3.5 mr-1 text-gray-400" />
-                {currentUser.email}
-              </span>
-              {currentUser.phone && (
-                <span className="flex items-center text-gray-600">
-                  <Phone className="w-3.5 h-3.5 mr-1 text-gray-400" />
-                  {currentUser.phone}
-                </span>
-              )}
-              {currentUser.businessNumber && (
-                <span className="text-gray-500">
-                  사업자번호: <strong className="text-gray-700">{currentUser.businessNumber}</strong>
-                </span>
-              )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadMyData()}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-500 cursor-pointer transition"
+                title="새로고침"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-blue-600" : ""}`} />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-xs font-bold text-rose-600 flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>로그아웃</span>
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* 우측 액션 버튼 */}
-        <div className="flex items-center space-x-2 self-stretch md:self-auto justify-end">
-          <button
-            onClick={handleLogout}
-            className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors flex items-center space-x-1"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>로그아웃</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. 역할별 맞춤형 마이페이지 탭 컨텐츠 */}
-
-      {/* [A] 식당(구매자) 전용 뷰 - 내가 넣은 견적 및 입찰 비교 */}
-      {currentUser.role === "RESTAURANT" && (
-        <div className="space-y-6">
-          <div className="flex items-center space-x-4 border-b border-gray-200 pb-3">
-            <button
-              onClick={() => setActiveTab("rfqs")}
-              className={`text-sm font-bold pb-2 transition-colors relative ${
-                activeTab === "rfqs"
-                  ? "text-gray-900 border-b-2 border-gray-900 font-black"
-                  : "text-gray-400 hover:text-gray-600"
-              }`}
-            >
-              내가 등록한 견적 요청서 ({rfqs.length}건)
-            </button>
-            <button
-              onClick={() => setActiveTab("bids")}
-              className={`text-sm font-bold pb-2 transition-colors relative ${
-                activeTab === "bids"
-                  ? "text-gray-900 border-b-2 border-gray-900 font-black"
-                  : "text-gray-400 hover:text-gray-600"
-              }`}
-            >
-              입찰 참여 유통사 비교
-            </button>
+          {/* 핵심 정보 4칸 그리드 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-slate-100 text-xs">
+            <div className="p-3 rounded-2xl bg-slate-50 space-y-0.5">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1 font-semibold">
+                <Mail className="w-3 h-3" /> 이메일
+              </span>
+              <p className="font-bold text-slate-800 truncate">{currentUser.email}</p>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 space-y-0.5">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1 font-semibold">
+                <Phone className="w-3 h-3" /> 연락처
+              </span>
+              <p className="font-bold text-slate-800">{currentUser.phone || "미등록"}</p>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 space-y-0.5">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1 font-semibold">
+                <Building2 className="w-3 h-3" /> 사업자번호
+              </span>
+              <p className="font-bold text-slate-800 font-mono">
+                {currentUser.businessNumber || "미등록"}
+              </p>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 space-y-0.5">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1 font-semibold">
+                <MapPin className="w-3 h-3" /> 주소 · 권역
+              </span>
+              <p className="font-bold text-slate-800 truncate">
+                {currentUser.address || currentUser.regions?.join(", ") || "미등록"}
+              </p>
+            </div>
           </div>
+        </section>
 
-          {activeTab === "rfqs" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-extrabold text-gray-900">
-                  진행 중인 식자재 견적 요청서 ({rfqs.length}건)
-                </h3>
+        {/* 2. 역할별 핵심 요약 KPI (3칸) */}
+        {currentUser.role === "RESTAURANT" && (
+          <>
+            <section className="grid grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">진행 중 요청서</span>
+                <p className="text-2xl font-black text-blue-600">{openRfqs.length}건</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">도착한 입찰</span>
+                <p className="text-2xl font-black text-emerald-600">{bids.length}건</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">체결 계약</span>
+                <p className="text-2xl font-black text-slate-900">{contracts.length}건</p>
+              </div>
+            </section>
+
+            {/* 진행 중인 구매요청서 */}
+            <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-blue-600" />
+                  <span>내 구매요청서</span>
+                </h2>
                 <Link
-                  href="/rfq/new"
-                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-all"
+                  href="/buyer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition"
                 >
-                  <PlusCircle className="w-4 h-4" />
-                  <span>새 견적 요청서 작성</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>새 요청서</span>
                 </Link>
               </div>
 
-              {rfqs.map((r) => {
-                const totalEstimated = (r.rfq_items || []).reduce(
-                  (acc, it) => acc + (it.current_unit_price || 0) * (it.monthly_qty || 0),
-                  0
-                );
-                const itemsSummary = (r.rfq_items || [])
-                  .map((it) => it.standard_items?.item_name || "식자재")
-                  .slice(0, 4)
-                  .join(", ") + ((r.rfq_items?.length || 0) > 4 ? ` 외 ${(r.rfq_items?.length || 0) - 4}건` : "");
+              {rfqs.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-400">
+                  등록된 구매요청서가 없습니다.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {rfqs.map((r) => {
+                    const daysLeft = Math.ceil(
+                      (new Date(r.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+                    );
+                    const totalQty = (r.rfq_items || []).reduce(
+                      (acc, it) => acc + (Number(it.monthly_qty) || 0),
+                      0
+                    );
+                    const unit = r.rfq_items?.[0]?.standard_items?.base_unit || "kg";
+                    const relatedBids = bids.filter((b) => b.rfqId === r.id);
 
-                return (
-                  <div
-                    key={r.id}
-                    className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-xs hover:border-blue-300 transition-all space-y-4"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                      <div>
-                        <div className="flex items-center space-x-2">
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
-                            입찰 진행 중 ({r.bids?.length || 0}곳 참여)
-                          </span>
-                          <span className="text-xs text-gray-400">
-                            등록일: {r.created_at.split("T")[0]}
-                          </span>
+                    return (
+                      <Link
+                        key={r.id}
+                        href={`/rfq/live?id=${encodeURIComponent(r.id)}`}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 hover:bg-blue-50/40 transition"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                daysLeft >= 0
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {daysLeft > 0
+                                ? `견적 접수중 D-${daysLeft}`
+                                : daysLeft === 0
+                                ? "오늘 마감"
+                                : "접수 마감"}
+                            </span>
+                            <span className="text-[11px] font-bold text-blue-600">
+                              입찰 {relatedBids.length}건
+                            </span>
+                          </div>
+                          <p className="text-sm font-black text-slate-900 truncate">{r.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {r.rfq_items.length}개 품목 · 월 총 {totalQty.toLocaleString()}
+                            {unit} · {r.payment_terms}
+                          </p>
                         </div>
-                        <h4 className="text-lg font-black text-gray-900 mt-1">
-                          {r.title}
-                        </h4>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-xs text-gray-400 block">
-                          기존 매입가 기준 월 총액
-                        </span>
-                        <span className="text-xl font-black text-blue-600">
-                          {totalEstimated > 0 ? formatPrice(totalEstimated) : "견적 요청 중"}
-                        </span>
-                      </div>
-                    </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-gray-50 p-3 rounded-xl">
-                      <div>
-                        <span className="text-gray-400 block">배송 권역</span>
-                        <span className="font-bold text-gray-800">{r.region}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-400 block">계약 기간</span>
-                        <span className="font-bold text-gray-800">{r.contract_months}개월 단가 고정</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-400 block">희망 요일</span>
-                        <span className="font-bold text-blue-600">
-                          {r.delivery_days?.join(", ") || "협의"} (새벽배송)
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-gray-400 block">결제 조건</span>
-                        <span className="font-bold text-gray-800">{r.payment_terms}</span>
-                      </div>
-                    </div>
+                        <div className="inline-flex items-center gap-1 text-xs font-black text-blue-600 shrink-0">
+                          <span>입찰 현황</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
 
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                      <div className="text-xs text-gray-500">
-                        요청 품목: <strong className="text-gray-800">{itemsSummary}</strong>
-                      </div>
-                      <div className="flex items-center space-x-2 w-full sm:w-auto">
-                        <Link
-                          href={`/rfq/${r.id}/compare`}
-                          className="flex-1 sm:flex-initial inline-flex items-center justify-center space-x-1 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-xs"
-                        >
-                          <Scale className="w-3.5 h-3.5" />
-                          <span>유통사 비교 매트릭스 보기 ({r.bids?.length || 0}곳)</span>
-                        </Link>
-                        <Link
-                          href="/contracts/e0000000-0000-0000-0000-000000000001/audit"
-                          className="flex-1 sm:flex-initial inline-flex items-center justify-center space-x-1 px-3 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors"
-                        >
-                          <Receipt className="w-3.5 h-3.5 text-rose-500" />
-                          <span>단가 감시</span>
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            {/* 도착한 입찰 견적 */}
+            <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="px-6 py-4 border-b border-slate-100">
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Gavel className="w-4 h-4 text-emerald-600" />
+                  <span>도착한 입찰 내역</span>
+                </h2>
+              </div>
 
-          {activeTab === "bids" && (
-            <div className="space-y-4">
-              <h3 className="text-base font-extrabold text-gray-900">
-                내 요청서에 참여한 유통사 실시간 견적
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  {
-                    name: "(주)한결축산 유통",
-                    bidAmount: 2430000,
-                    savingRate: "10.0% 절감",
-                    delivery: "주 3회 새벽 6시 전 입고",
-                    trust: "단가준수율 99.8%",
-                    isBest: true,
-                  },
-                  {
-                    name: "밀라노 푸드 시스템",
-                    bidAmount: 2480000,
-                    savingRate: "8.1% 절감",
-                    delivery: "이탈리안 정통 유제품 특화",
-                    trust: "단가준수율 99.2%",
-                    isBest: false,
-                  },
-                  {
-                    name: "가락농산 신선물류",
-                    bidAmount: 2510000,
-                    savingRate: "7.0% 절감",
-                    delivery: "가락시장 새벽 경매품 직송",
-                    trust: "단가준수율 99.5%",
-                    isBest: false,
-                  },
-                ].map((bid, i) => (
-                  <div
-                    key={i}
-                    className={`bg-white rounded-2xl border p-5 space-y-3 flex flex-col justify-between ${
-                      bid.isBest ? "border-blue-400 shadow-md ring-2 ring-blue-100" : "border-gray-200"
-                    }`}
-                  >
-                    <div>
-                      {bid.isBest && (
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-black bg-blue-600 text-white mb-2">
-                          최저가 추천 입찰
-                        </span>
-                      )}
-                      <h4 className="text-base font-black text-gray-900">{bid.name}</h4>
-                      <p className="text-2xl font-black text-blue-600 mt-1">
-                        {formatPrice(bid.bidAmount)}
-                      </p>
-                      <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded inline-block mt-1">
-                        {bid.savingRate}
-                      </span>
-
-                      <div className="mt-3 text-xs text-gray-500 space-y-1 pt-2 border-t border-gray-100">
-                        <p>• {bid.delivery}</p>
-                        <p>• {bid.trust}</p>
-                      </div>
-                    </div>
-
+              {bids.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  아직 도착한 공급사 입찰이 없습니다.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {bids.map((b) => (
                     <Link
-                      href="/rfq/d0000000-0000-0000-0000-000000000001/compare"
-                      className="w-full py-2.5 text-center text-xs font-bold rounded-xl bg-gray-900 hover:bg-black text-white transition-colors"
+                      key={b.id}
+                      href={`/rfq/live?id=${encodeURIComponent(b.rfqId)}`}
+                      className="flex items-center justify-between gap-3 px-6 py-4 hover:bg-emerald-50/40 transition"
                     >
-                      단가표 상세 비교하기
+                      <div className="min-w-0">
+                        <p className="text-sm font-black text-slate-900">{b.supplierName}</p>
+                        <p className="text-xs text-slate-500 truncate">{b.rfqTitle}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-black text-emerald-700 font-mono">
+                          {b.monthlyTotal > 0
+                            ? `월 ${formatPrice(b.monthlyTotal)}`
+                            : `MOQ ${formatPrice(b.moqAmount)}`}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          MOQ {b.moqAmount.toLocaleString()}원
+                        </p>
+                      </div>
                     </Link>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+                  ))}
+                </div>
+              )}
+            </section>
 
-      {/* [B] 유통사(판매자) 전용 뷰 - 내가 제출한 입찰 내역 */}
-      {currentUser.role === "SUPPLIER" && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-extrabold text-gray-900">
-              내가 참여한 입찰 공고 내역
-            </h3>
+            {/* 계약 및 정산 */}
+            <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="px-6 py-4 border-b border-slate-100">
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <FileCheck2 className="w-4 h-4 text-indigo-600" />
+                  <span>계약 · 단가 관리</span>
+                </h2>
+              </div>
+              {contracts.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  체결된 계약이 없습니다. 입찰 견적을 비교하고 거래처를 확정해 보세요.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {contracts.map((c) => (
+                    <Link
+                      key={c.id}
+                      href={`/contracts/${c.id}/audit`}
+                      className="flex items-center justify-between px-6 py-4 hover:bg-slate-50 transition"
+                    >
+                      <div>
+                        <p className="text-sm font-black text-slate-900">{c.supplierName}</p>
+                        <p className="text-xs text-slate-500">
+                          {c.startDate} ~ {c.endDate} · {c.itemCount}개 품목
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {/* 판매자(유통사) 핵심 마이페이지 */}
+        {currentUser.role === "SUPPLIER" && (
+          <>
+            <section className="grid grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">제출한 입찰</span>
+                <p className="text-2xl font-black text-emerald-600">{bids.length}건</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">접수 중 공고</span>
+                <p className="text-2xl font-black text-blue-600">{openRfqs.length}건</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
+                <span className="text-[11px] font-bold text-slate-500">배송 권역</span>
+                <p className="text-2xl font-black text-slate-900">
+                  {currentUser.regions?.length || 1}곳
+                </p>
+              </div>
+            </section>
+
+            <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Gavel className="w-4 h-4 text-emerald-600" />
+                  <span>내 입찰 제출 내역</span>
+                </h2>
+                <Link
+                  href="/supplier/rfqs"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition"
+                >
+                  <span>입찰 공고 보기</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {bids.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-400">
+                  아직 제출한 입찰이 없습니다. 접수 중인 공고에 견적을 제안해 보세요.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {bids.map((b) => (
+                    <Link
+                      key={b.id}
+                      href={`/supplier/rfqs/demo/bid?id=${encodeURIComponent(b.rfqId)}`}
+                      className="flex items-center justify-between gap-3 px-6 py-4 hover:bg-emerald-50/40 transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-black text-slate-900">{b.buyerName}</p>
+                        <p className="text-xs text-slate-500 truncate">{b.rfqTitle}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-black text-emerald-700 font-mono">
+                          {b.monthlyTotal > 0
+                            ? `월 ${formatPrice(b.monthlyTotal)}`
+                            : `MOQ ${formatPrice(b.moqAmount)}`}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {b.createdAt.split("T")[0]}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {/* 관리자 핵심 마이페이지 */}
+        {currentUser.role === "ADMIN" && (
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Link
-              href="/supplier/rfqs"
-              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-all"
+              href="/admin/members"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-blue-400 p-5 space-y-2 shadow-xs transition"
             >
-              <Truck className="w-4 h-4" />
-              <span>새 식당 공고 보러가기 →</span>
+              <Users className="w-6 h-6 text-blue-600" />
+              <h3 className="text-sm font-black text-slate-900">회원 백데이터</h3>
+              <p className="text-xs text-slate-500">가입 구매자 · 판매자 조회 및 엑셀 내보내기</p>
             </Link>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-bold">
-                  제출 완료 (심사 진행 중)
-                </span>
-                <h4 className="text-lg font-black text-gray-900 mt-1">
-                  살롱순라 정기 이탈리안 식자재 견적 요청서
-                </h4>
-                <p className="text-xs text-gray-500 mt-0.5">발주처: 살롱순라 (서울 종로구 익선동)</p>
-              </div>
-              <div className="text-right">
-                <span className="text-xs text-gray-400 block">내가 제안한 금액</span>
-                <span className="text-xl font-black text-indigo-600">₩2,430,000</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-gray-50 p-3 rounded-xl">
-              <div>
-                <span className="text-gray-400 block">제출 일자</span>
-                <span className="font-bold text-gray-800">2026. 11. 22</span>
-              </div>
-              <div>
-                <span className="text-gray-400 block">배송 조건</span>
-                <span className="font-bold text-indigo-600">주 3회 냉장탑차 새벽배송</span>
-              </div>
-              <div>
-                <span className="text-gray-400 block">정산 방식</span>
-                <span className="font-bold text-gray-800">월말정산 (수수료 0원 직거래)</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* [C] 관리자 전용 뷰 */}
-      {currentUser.role === "ADMIN" && (
-        <div className="space-y-6">
-          <div className="p-6 rounded-3xl bg-emerald-50/80 border border-emerald-200 space-y-3">
-            <h3 className="text-lg font-black text-emerald-900 flex items-center space-x-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              <span>견적식탁 플랫폼 통합 관제 시스템</span>
-            </h3>
-            <p className="text-xs text-emerald-800 leading-relaxed">
-              운영관리자 계정(richman2561)으로 인증되었습니다. 표준 품목 마스터, 등록 유통사 단가표, 식당 RFQ 대리 입찰 관제를 수행하실 수 있습니다.
-            </p>
-            <div className="pt-2">
-              <Link
-                href="/admin"
-                className="inline-flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-all"
-              >
-                <span>관리자 대시보드 바로가기 →</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
+            <Link
+              href="/admin/rfqs"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 p-5 space-y-2 shadow-xs transition"
+            >
+              <FileText className="w-6 h-6 text-emerald-600" />
+              <h3 className="text-sm font-black text-slate-900">구매요청서 관제</h3>
+              <p className="text-xs text-slate-500">진행 중 공고 {openRfqs.length}건 · 입찰 {bids.length}건</p>
+            </Link>
+            <Link
+              href="/admin/inquiries"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 p-5 space-y-2 shadow-xs transition"
+            >
+              <MessageSquare className="w-6 h-6 text-indigo-600" />
+              <h3 className="text-sm font-black text-slate-900">1:1 고객 문의</h3>
+              <p className="text-xs text-slate-500">실시간 문의 확인 및 답변 발송</p>
+            </Link>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
