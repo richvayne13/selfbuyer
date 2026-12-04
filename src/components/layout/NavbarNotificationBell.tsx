@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
 import { createClient } from "@/lib/supabase/client";
 import { getUnifiedRfqs } from "@/lib/unified-rfq-store";
-import { Bell, Gavel, FileText, ChevronRight, RefreshCw } from "lucide-react";
+import { Bell, Gavel, FileText, ChevronRight, RefreshCw, LogIn } from "lucide-react";
 
 interface AlertItem {
   id: string;
@@ -28,13 +29,19 @@ export function NavbarNotificationBell() {
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const loadAlerts = useCallback(async () => {
+    // 미로그인 상태에서는 어떠한 모의/타인 알림도 절대 조회·표시하지 않음
+    if (!currentUser) {
+      setItems([]);
+      return;
+    }
+
     setLoading(true);
     try {
       const next: AlertItem[] = [];
       const seen = new Set<string>();
-      const role = currentUser?.role || "RESTAURANT";
+      const role = currentUser.role;
 
-      // 1. Supabase 실시간 조회
+      // 1. Supabase 실시간 조회 (실제 등록된 데이터만)
       try {
         if (role === "RESTAURANT" || role === "ADMIN") {
           const { data: bids } = await supabase
@@ -43,9 +50,19 @@ export function NavbarNotificationBell() {
               "id, rfq_id, moq_amount, created_at, profiles(company_name), rfqs(title, restaurant_id, profiles(company_name)), bid_items(package_price, package_weight, rfq_items(monthly_qty))"
             )
             .order("created_at", { ascending: false })
-            .limit(8);
+            .limit(10);
 
           for (const b of (bids || []) as any[]) {
+            // 구매자는 본인 매장의 구매요청서에 실제로 도착한 입찰만 표시
+            if (
+              role === "RESTAURANT" &&
+              b.rfqs?.restaurant_id &&
+              b.rfqs.restaurant_id !== currentUser.id &&
+              b.rfqs?.profiles?.company_name !== currentUser.name
+            ) {
+              continue;
+            }
+
             const supplierName = b.profiles?.company_name || "공급사";
             let monthlyEst = 0;
             for (const bi of b.bid_items || []) {
@@ -84,10 +101,10 @@ export function NavbarNotificationBell() {
             .limit(8);
 
           for (const r of (rfqs || []) as any[]) {
-            const dday = Math.max(
-              0,
-              Math.ceil((new Date(r.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+            const dday = Math.ceil(
+              (new Date(r.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
             );
+            if (dday < 0) continue;
             const storeName = r.profiles?.company_name || "구매자 매장";
             const key = `rfq-${r.id}`;
             if (!seen.has(key)) {
@@ -108,10 +125,16 @@ export function NavbarNotificationBell() {
         // Supabase 실패 시 로컬 통합 스토어 폴백
       }
 
-      // 2. 로컬 통합 스토어(UnifiedRfq)의 최신 입찰/PR 병합
+      // 2. 로컬 통합 스토어(UnifiedRfq)의 실제 제출 입찰/PR 병합
       const localRfqs = getUnifiedRfqs();
       for (const rfq of localRfqs) {
         if (role === "RESTAURANT" || role === "ADMIN") {
+          const isMine =
+            role === "ADMIN" ||
+            rfq.restaurant_id === currentUser.id ||
+            rfq.profiles.company_name === currentUser.name;
+          if (!isMine) continue;
+
           for (const bid of rfq.bids || []) {
             const key = `bid-${bid.id}`;
             if (seen.has(key)) continue;
@@ -138,35 +161,16 @@ export function NavbarNotificationBell() {
               createdAt: bid.created_at || rfq.created_at,
             });
           }
-          // 입찰이 아직 없는 내 진행중 PR도 알림에서 바로 대기 화면으로 이동할 수 있게 노출
-          if ((rfq.bids || []).length === 0) {
-            const waitKey = `wait-${rfq.id}`;
-            if (!seen.has(waitKey)) {
-              seen.add(waitKey);
-              const dday = Math.max(
-                0,
-                Math.ceil((new Date(rfq.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-              );
-              next.push({
-                id: waitKey,
-                kind: "PR_OPEN",
-                title: `${rfq.profiles.company_name} 구매요청서 견적 접수중`,
-                subtitle: "공급사 입찰 대기 화면 확인하기",
-                href: `/rfq/live?id=${encodeURIComponent(rfq.id)}`,
-                badgeText: dday > 0 ? `접수중 D-${dday}` : "접수중",
-                createdAt: rfq.created_at,
-              });
-            }
-          }
         }
+
         if (role === "SUPPLIER" || role === "ADMIN") {
           const key = `rfq-${rfq.id}`;
           if (seen.has(key)) continue;
-          seen.add(key);
-          const dday = Math.max(
-            0,
-            Math.ceil((new Date(rfq.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+          const dday = Math.ceil(
+            (new Date(rfq.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
           );
+          if (dday < 0 || rfq.status !== "OPEN") continue;
+          seen.add(key);
           next.push({
             id: key,
             kind: "PR_OPEN",
@@ -186,10 +190,11 @@ export function NavbarNotificationBell() {
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.role, supabase]);
+  }, [currentUser, supabase]);
 
   useEffect(() => {
     void loadAlerts();
+    if (!currentUser) return;
     const timer = setInterval(() => void loadAlerts(), 15000);
     const onRfqUpdated = () => void loadAlerts();
     window.addEventListener("selfbuyer:rfq_updated", onRfqUpdated);
@@ -197,9 +202,8 @@ export function NavbarNotificationBell() {
       clearInterval(timer);
       window.removeEventListener("selfbuyer:rfq_updated", onRfqUpdated);
     };
-  }, [loadAlerts]);
+  }, [currentUser, loadAlerts]);
 
-  // 바깥 클릭 시 드롭다운 닫기
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
@@ -210,7 +214,9 @@ export function NavbarNotificationBell() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [open]);
 
-  const unreadCount = items.filter((it) => !readIds[it.id]).length;
+  const unreadCount = currentUser
+    ? items.filter((it) => !readIds[it.id]).length
+    : 0;
 
   return (
     <div ref={panelRef} className="relative">
@@ -218,7 +224,7 @@ export function NavbarNotificationBell() {
         type="button"
         onClick={() => {
           setOpen((prev) => !prev);
-          if (!open) void loadAlerts();
+          if (!open && currentUser) void loadAlerts();
         }}
         title="알림 확인"
         aria-label="알림 확인"
@@ -237,20 +243,36 @@ export function NavbarNotificationBell() {
           <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-black">
               <Bell className="w-3.5 h-3.5 text-amber-300" />
-              <span>실시간 입찰 · 견적 알림</span>
+              <span>실시간 알림</span>
             </div>
-            <button
-              type="button"
-              onClick={() => void loadAlerts()}
-              className="text-[10px] text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
-              <span>새로고침</span>
-            </button>
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => void loadAlerts()}
+                className="text-[10px] text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+                <span>새로고침</span>
+              </button>
+            )}
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {items.length === 0 ? (
+            {!currentUser ? (
+              <div className="p-6 text-center space-y-3">
+                <p className="text-xs font-bold text-slate-600">
+                  로그인 후 실시간 입찰·견적 알림을 확인하실 수 있습니다.
+                </p>
+                <Link
+                  href="/login"
+                  onClick={() => setOpen(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>로그인하기</span>
+                </Link>
+              </div>
+            ) : items.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-400">
                 현재 도착한 새 알림이 없습니다.
               </div>

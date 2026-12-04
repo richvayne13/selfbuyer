@@ -74,7 +74,7 @@ export interface UnifiedRfq {
   contracts?: Array<any>;
 }
 
-const STORAGE_KEY = "bidplate_unified_rfqs_v4";
+const STORAGE_KEY = "bidplate_unified_rfqs_v5";
 
 // 살롱순라 기본 정기 식자재 공고 (기본 탑재)
 export const SEED_RFQS: UnifiedRfq[] = [
@@ -150,54 +150,7 @@ export const SEED_RFQS: UnifiedRfq[] = [
         },
       },
     ],
-    bids: [
-      {
-        id: "bid-seed-1",
-        rfq_id: "d0000000-0000-0000-0000-000000000001",
-        supplier_id: "c0000000-0000-0000-0000-000000000001",
-        status: "SUBMITTED",
-        moq_amount: 100000,
-        price_lock_type: "FIXED",
-        created_at: "2026-11-21T09:30:00.000Z",
-        profiles: {
-          company_name: "순라정육",
-          address: "서울특별시 종로구 서순라길 89-4 1층",
-          business_number: "201-86-54321",
-          phone: "010-2222-3333",
-          rating: 5.0,
-        },
-        bid_items: [
-          {
-            id: "bi-1-1",
-            bid_id: "bid-seed-1",
-            rfq_item_id: "item-seed-1",
-            package_weight: 1,
-            package_price: 32500, // 초이스 냉장 살치 실견적가
-          },
-          {
-            id: "bi-1-2",
-            bid_id: "bid-seed-1",
-            rfq_item_id: "item-seed-2",
-            package_weight: 1,
-            package_price: 25900, // 프라임 냉장 알목심 실견적가
-          },
-          {
-            id: "bi-1-3",
-            bid_id: "bid-seed-1",
-            rfq_item_id: "item-seed-3",
-            package_weight: 1,
-            package_price: 44000, // AMH 냉장 S안심 실견적가
-          },
-          {
-            id: "bi-1-4",
-            bid_id: "bid-seed-1",
-            rfq_item_id: "item-seed-4",
-            package_weight: 1,
-            package_price: 28500, // TEYS 동결 채끝 실납품단가
-          },
-        ],
-      },
-    ],
+    bids: [],
   },
 ];
 
