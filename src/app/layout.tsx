@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { RoleProvider } from "@/contexts/RoleContext";
 import { Navbar } from "@/components/layout/Navbar";
+import { FloatingSupportChat } from "@/components/common/FloatingSupportChat";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -29,6 +30,7 @@ export default function RootLayout({
                 © 2026 셀프바이어 (selfbuyer). 거래처 발굴부터, 견적 비교까지. All rights reserved.
               </div>
             </footer>
+            <FloatingSupportChat />
           </div>
         </RoleProvider>
       </body>

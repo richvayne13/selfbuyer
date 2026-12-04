@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   Building2,
   Gavel,
+  MessageSquare,
 } from "lucide-react";
 
 const ADMIN_TABS = [
@@ -40,6 +41,12 @@ const ADMIN_TABS = [
     href: "/admin/rfqs",
     label: "대리 입찰 실행",
     icon: Gavel,
+    exact: false,
+  },
+  {
+    href: "/admin/inquiries",
+    label: "1:1 문의 답변",
+    icon: MessageSquare,
     exact: false,
   },
 ];
