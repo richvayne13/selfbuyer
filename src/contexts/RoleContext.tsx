@@ -9,6 +9,12 @@ import {
   getCurrentSession,
   setCurrentSession,
 } from "@/lib/auth-storage";
+import { createClient } from "@/lib/supabase/client";
+import {
+  hydrateUserFromSupabaseAuth,
+  mirrorUserToLocalRegistry,
+  signOutFromSupabase,
+} from "@/lib/supabase-auth";
 
 export type DemoUser = UserAccount;
 export const DEMO_USERS = DEFAULT_ACCOUNTS;
@@ -29,11 +35,48 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMounted(true);
-    // 1. 현재 저장된 세션이 있는지 확인
+    // 1. 현재 저장된 로컬 세션 먼저 복원
     const session = getCurrentSession();
     if (session) {
       setCurrentUser(session);
     }
+
+    // 1-B. Supabase Auth 실제 로그인 세션 동기화 (getUser 서버 검증 + onAuthStateChange)
+    const supabase = createClient();
+    let isCancelled = false;
+
+    void supabase.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (isCancelled || !data?.user) return;
+        const hydrated = await hydrateUserFromSupabaseAuth(data.user);
+        if (isCancelled) return;
+        mirrorUserToLocalRegistry(hydrated);
+        setCurrentUser(hydrated);
+        setCurrentSession(hydrated);
+        localStorage.setItem("bidplate_demo_user", hydrated.id);
+      })
+      .catch(() => {
+        // 오프라인/로컬 데모 세션 유지
+      });
+
+    const {
+      data: { subscription: authSub },
+    } = supabase.auth.onAuthStateChange(async (event, authSession) => {
+      if (isCancelled) return;
+      if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && authSession?.user) {
+        const hydrated = await hydrateUserFromSupabaseAuth(authSession.user);
+        if (isCancelled) return;
+        mirrorUserToLocalRegistry(hydrated);
+        setCurrentUser(hydrated);
+        setCurrentSession(hydrated);
+        localStorage.setItem("bidplate_demo_user", hydrated.id);
+      } else if (event === "SIGNED_OUT") {
+        setCurrentUser(null);
+        setCurrentSession(null);
+        localStorage.removeItem("bidplate_demo_user");
+      }
+    });
 
     // 2. 다른 탭/창에서 세션 변경 또는 중복 로그인 발생 감지
     const handleStorageChange = (e: StorageEvent) => {
@@ -74,6 +117,8 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener("storage", handleStorageChange);
     return () => {
+      isCancelled = true;
+      authSub.unsubscribe();
       window.removeEventListener("storage", handleStorageChange);
       clearInterval(checkInterval);
     };
@@ -100,6 +145,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    void signOutFromSupabase();
     handleSetUser(null);
   };
 

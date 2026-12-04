@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
 import { loginUser, getRegisteredUsers } from "@/lib/auth-storage";
 import {
+  signInWithSupabaseEmail,
+  mirrorUserToLocalRegistry,
+} from "@/lib/supabase-auth";
+import {
   UtensilsCrossed,
   Truck,
   ShieldCheck,
@@ -13,6 +17,8 @@ import {
   AlertCircle,
   Info,
   X,
+  Loader2,
+  Database,
 } from "lucide-react";
 import { BidTableLogoIcon } from "@/components/layout/BidTableLogo";
 
@@ -22,43 +28,98 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [socialModal, setSocialModal] = useState<string | null>(null);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!email.trim()) {
-      setError("아이디(이메일)를 입력해 주세요.");
-      return;
-    }
-
-    const result = loginUser(email, password);
-    if (!result.success || !result.user) {
-      setError(result.error || "로그인에 실패했습니다.");
-      return;
-    }
-
-    // RoleContext에 로그인 사용자 반영
-    setCurrentUser(result.user);
-
-    // 역할별 페이지 이동
-    if (result.user.role === "SUPPLIER") {
+  const routeAfterLogin = (role: string) => {
+    if (role === "SUPPLIER") {
       router.push("/mypage");
-    } else if (result.user.role === "ADMIN") {
+    } else if (role === "ADMIN") {
       router.push("/admin");
     } else {
       router.push("/mypage");
     }
   };
 
-  const handleQuickLogin = (demoEmail: string, demoPass = "password123") => {
-    const result = loginUser(demoEmail, demoPass);
-    if (result.success && result.user) {
-      setCurrentUser(result.user);
-      if (result.user.role === "SUPPLIER") router.push("/supplier/rfqs");
-      else if (result.user.role === "ADMIN") router.push("/admin");
-      else router.push("/");
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setAuthNotice(null);
+
+    if (!email.trim()) {
+      setError("아이디(이메일)를 입력해 주세요.");
+      return;
+    }
+    if (!password) {
+      setError("비밀번호를 입력해 주세요.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // 1. 이메일 형식이면 실제 Supabase Auth로 먼저 인증
+      if (email.includes("@")) {
+        const sbRes = await signInWithSupabaseEmail(email, password);
+        if (sbRes.success && sbRes.user) {
+          mirrorUserToLocalRegistry(sbRes.user);
+          setCurrentUser(sbRes.user);
+          setAuthNotice("Supabase Auth 인증 성공! 이동 중...");
+          routeAfterLogin(sbRes.user.role);
+          return;
+        }
+
+        // 2. Supabase Auth에 없는 기존 로컬 데모 계정이면 로컬 레지스트리 폴백 확인
+        const localRes = loginUser(email, password);
+        if (localRes.success && localRes.user) {
+          setCurrentUser(localRes.user);
+          routeAfterLogin(localRes.user.role);
+          return;
+        }
+
+        setError(sbRes.error || localRes.error || "이메일 또는 비밀번호를 확인해 주세요.");
+        return;
+      }
+
+      // 이메일 형식이 아닌 관리자/데모 아이디(예: richman2561)
+      const localRes = loginUser(email, password);
+      if (!localRes.success || !localRes.user) {
+        setError(localRes.error || "로그인에 실패했습니다.");
+        return;
+      }
+
+      setCurrentUser(localRes.user);
+      routeAfterLogin(localRes.user.role);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleQuickLogin = async (demoEmail: string, demoPass = "password123") => {
+    setError(null);
+    setAuthNotice(null);
+    setLoading(true);
+    try {
+      if (demoEmail.includes("@")) {
+        const sbRes = await signInWithSupabaseEmail(demoEmail, demoPass);
+        if (sbRes.success && sbRes.user) {
+          mirrorUserToLocalRegistry(sbRes.user);
+          setCurrentUser(sbRes.user);
+          if (sbRes.user.role === "SUPPLIER") router.push("/supplier/rfqs");
+          else if (sbRes.user.role === "ADMIN") router.push("/admin");
+          else router.push("/");
+          return;
+        }
+      }
+      const result = loginUser(demoEmail, demoPass);
+      if (result.success && result.user) {
+        setCurrentUser(result.user);
+        if (result.user.role === "SUPPLIER") router.push("/supplier/rfqs");
+        else if (result.user.role === "ADMIN") router.push("/admin");
+        else router.push("/");
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -70,14 +131,22 @@ export default function LoginPage() {
         {/* 타이틀 (숨고 캡처 6 디자인 매칭) */}
         <div className="text-center flex flex-col items-center">
           <BidTableLogoIcon size="lg" className="mb-2 shadow-lg" />
-          <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">
-            BIDTABLE LOGIN
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black mt-0.5">
+            <Database className="w-3 h-3" />
+            <span>Supabase Auth 실시간 인증 연동</span>
           </span>
-          <h1 className="text-2xl font-black text-gray-900 mt-0.5">로그인</h1>
+          <h1 className="text-2xl font-black text-gray-900 mt-1">로그인</h1>
           <p className="text-xs text-gray-400 mt-1">
-            식당 사장님과 유통사를 잇는 식자재 숨고, 견적식탁
+            식당 사장님과 유통사를 잇는 식자재 플랫폼, 셀프바이어
           </p>
         </div>
+
+        {authNotice && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{authNotice}</span>
+          </div>
+        )}
 
         {error && (
           <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center space-x-2">
@@ -114,9 +183,11 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-md transition-all"
+            disabled={loading}
+            className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-black text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            로그인
+            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>{loading ? "Supabase 인증 확인 중..." : "로그인"}</span>
           </button>
         </form>
 

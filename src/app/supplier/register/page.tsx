@@ -4,6 +4,8 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { registerUser, isEmailRegistered } from "@/lib/auth-storage";
+import { signUpWithSupabaseEmail } from "@/lib/supabase-auth";
+import { createClient } from "@/lib/supabase/client";
 import { useRole } from "@/contexts/RoleContext";
 import {
   Truck,
@@ -124,7 +126,7 @@ export default function SupplierRegisterPage() {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -161,6 +163,22 @@ export default function SupplierRegisterPage() {
       return;
     }
 
+    // 1. 실제 Supabase Auth 계정 생성 (auth.users + public.profiles)
+    const sbSignup = await signUpWithSupabaseEmail({
+      email: email.trim(),
+      password,
+      role: "SUPPLIER",
+      companyName: companyName.trim(),
+      businessNumber: bizNumber.trim(),
+      address: `${selectedRegions[0] || "서울"} 물류센터`,
+      deliveryRegions: selectedRegions,
+    });
+
+    if (!sbSignup.success) {
+      setErrorMsg(sbSignup.error || "Supabase Auth 회원가입 중 오류가 발생했습니다.");
+      return;
+    }
+
     const regResult = registerUser({
       email: email.trim(),
       password,
@@ -187,7 +205,37 @@ export default function SupplierRegisterPage() {
       return;
     }
 
-    setCurrentUser(regResult.user);
+    // 2. Supabase members_registry 실시간 동기화
+    try {
+      const supabase = createClient();
+      await supabase.from("members_registry").upsert(
+        {
+          role: "SUPPLIER",
+          email: regResult.user.email,
+          company_name: regResult.user.name,
+          representative: regResult.user.representative,
+          business_number: regResult.user.businessNumber,
+          phone: regResult.user.phone,
+          address: regResult.user.address,
+          region: selectedRegions[0] || "서울",
+          supply_categories: selectedCats,
+          delivery_regions: selectedRegions,
+          refrigerated_trucks: Number(trucks) || 1,
+          moq_amount: parseInt(moq.replace(/[^0-9]/g, "") || "10") * 10000,
+          trust_score: 100,
+          is_haccp: true,
+          status: "ACTIVE",
+        },
+        { onConflict: "email" }
+      );
+    } catch {
+      // ignore fallback
+    }
+
+    setCurrentUser({
+      ...regResult.user,
+      id: sbSignup.authUserId || regResult.user.id,
+    });
     setIsSuccess(true);
 
     setTimeout(() => {

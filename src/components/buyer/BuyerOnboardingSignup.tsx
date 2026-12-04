@@ -15,6 +15,7 @@ import {
   UserAccount,
 } from "@/lib/auth-storage";
 import { createClient } from "@/lib/supabase/client";
+import { signUpWithSupabaseEmail } from "@/lib/supabase-auth";
 import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
 import { useRole } from "@/contexts/RoleContext";
 import { RevenueTier, TaxType, BuyerBadgeExposure } from "@/types/database";
@@ -440,6 +441,23 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
 
     setSubmitting(true);
 
+    // 1. 실제 Supabase Auth 계정 생성 (auth.users + public.profiles 연동)
+    const sbSignup = await signUpWithSupabaseEmail({
+      email: email.trim(),
+      password,
+      role: "RESTAURANT",
+      companyName: restaurantName.trim(),
+      businessNumber: bizNumber.trim(),
+      address: address.trim() || `${region} ${restaurantName.trim()}`,
+      deliveryRegions: [region],
+    });
+
+    if (!sbSignup.success) {
+      setSubmitting(false);
+      setErrorMsg(sbSignup.error || "Supabase Auth 회원가입 중 오류가 발생했습니다.");
+      return;
+    }
+
     const earnedBadges = computeBuyerEarnedBadges({
       operatingYears,
       naverReviewCount,
@@ -530,8 +548,13 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
       // 로컬 레지스트리에 정상 반영 완료
     }
 
-    setCurrentUser(regResult.user);
-    setCreatedAccount(regResult.user);
+    const finalUser: UserAccount = {
+      ...regResult.user,
+      id: sbSignup.authUserId || regResult.user.id,
+    };
+
+    setCurrentUser(finalUser);
+    setCreatedAccount(finalUser);
     setSubmitting(false);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });

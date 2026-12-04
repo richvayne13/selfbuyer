@@ -1,0 +1,264 @@
+"use client";
+
+import { createClient } from "@/lib/supabase/client";
+import { UserAccount, registerUser, getRegisteredUsers } from "@/lib/auth-storage";
+import { UserRole } from "@/types/database";
+
+export interface SupabaseAuthResult {
+  success: boolean;
+  user?: UserAccount;
+  authProvider?: "SUPABASE_AUTH" | "LOCAL_DEMO";
+  needsEmailConfirm?: boolean;
+  error?: string;
+}
+
+function mapSupabaseAuthError(message?: string): string {
+  const m = (message || "").toLowerCase();
+  if (m.includes("invalid login credentials")) {
+    return "이메일 또는 비밀번호가 일치하지 않습니다.";
+  }
+  if (m.includes("email not confirmed")) {
+    return "이메일 인증이 완료되지 않았습니다. 받은 편지함을 확인해 주세요.";
+  }
+  if (m.includes("user already registered") || m.includes("already been registered")) {
+    return "이미 Supabase Auth에 가입된 이메일입니다. 로그인해 주세요.";
+  }
+  if (m.includes("password should be at least")) {
+    return "비밀번호는 최소 6자 이상이어야 합니다.";
+  }
+  if (m.includes("unable to validate email address") || m.includes("invalid format")) {
+    return "올바른 이메일 주소 형식으로 입력해 주세요.";
+  }
+  return message || "Supabase 인증 처리 중 오류가 발생했습니다.";
+}
+
+/**
+ * Supabase Auth user + public.members_registry / public.profiles 정보를 조합해 UserAccount 생성
+ */
+export async function hydrateUserFromSupabaseAuth(authUser: {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, any>;
+  created_at?: string;
+}): Promise<UserAccount> {
+  const supabase = createClient();
+  const email = (authUser.email || "").trim().toLowerCase();
+
+  let memberRow: any = null;
+  let profileRow: any = null;
+
+  try {
+    const [mRes, pRes] = await Promise.all([
+      email
+        ? supabase
+            .from("members_registry")
+            .select("*")
+            .eq("email", email)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      supabase.from("profiles").select("*").eq("id", authUser.id).maybeSingle(),
+    ]);
+    memberRow = mRes.data;
+    profileRow = pRes.data;
+  } catch {
+    // 네트워크/권한 조회 실패 시 메타데이터 기본값으로 폴백
+  }
+
+  const rawRole = (
+    memberRow?.role ||
+    profileRow?.role ||
+    authUser.user_metadata?.role ||
+    "RESTAURANT"
+  ) as UserRole;
+
+  const companyName =
+    memberRow?.company_name ||
+    profileRow?.company_name ||
+    authUser.user_metadata?.company_name ||
+    (email ? email.split("@")[0] : "셀프바이어 회원");
+
+  return {
+    id: authUser.id,
+    email: email || authUser.id,
+    name: companyName,
+    role: rawRole,
+    badge:
+      rawRole === "ADMIN"
+        ? "운영관리자"
+        : rawRole === "SUPPLIER"
+          ? "Supabase 인증 공급사"
+          : "Supabase 인증 바이어",
+    description:
+      memberRow?.region && memberRow?.cuisine_category
+        ? `${memberRow.region} / ${memberRow.cuisine_category}`
+        : profileRow?.address || "Supabase Auth 로그인 계정",
+    businessNumber: memberRow?.business_number || profileRow?.business_number || undefined,
+    representative: memberRow?.representative || companyName,
+    phone: memberRow?.phone || undefined,
+    address: memberRow?.address || profileRow?.address || undefined,
+    cuisine: memberRow?.cuisine_category || undefined,
+    monthlySpend: memberRow?.monthly_spend || undefined,
+    paymentTerms: memberRow?.payment_terms || undefined,
+    categories: memberRow?.supply_categories || (memberRow?.cuisine_category ? [memberRow.cuisine_category] : undefined),
+    regions: memberRow?.delivery_regions || (memberRow?.region ? [memberRow.region] : undefined),
+    taxType: memberRow?.tax_type || undefined,
+    businessVerified: memberRow?.business_verified ?? false,
+    openingDate: memberRow?.opening_date || undefined,
+    operatingYears: memberRow?.operating_years || undefined,
+    naverPlaceUrl: memberRow?.naver_place_url || undefined,
+    naverReviewCount: memberRow?.naver_review_count ?? 0,
+    lastYearRevenueTier: memberRow?.last_year_revenue_tier || undefined,
+    safePayOptIn: memberRow?.safe_pay_opt_in ?? false,
+    safePayTxCount: memberRow?.safe_pay_tx_count ?? 0,
+    badgeExposure: memberRow?.badge_exposure || undefined,
+    earnedBadges: memberRow?.earned_badges || undefined,
+    trucks: memberRow?.refrigerated_trucks ?? undefined,
+    moqAmount: memberRow?.moq_amount ?? undefined,
+    trustScore: memberRow?.trust_score ?? profileRow?.trust_score ?? 100,
+    isHaccp: memberRow?.is_haccp ?? false,
+    status: memberRow?.status || "ACTIVE",
+    createdAt: memberRow?.created_at || authUser.created_at || new Date().toISOString(),
+  };
+}
+
+/**
+ * Supabase Auth 이메일+비밀번호 로그인
+ */
+export async function signInWithSupabaseEmail(
+  email: string,
+  password: string
+): Promise<SupabaseAuthResult> {
+  const supabase = createClient();
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: normalizedEmail,
+    password,
+  });
+
+  if (error || !data.user) {
+    return {
+      success: false,
+      error: mapSupabaseAuthError(error?.message),
+    };
+  }
+
+  const hydrated = await hydrateUserFromSupabaseAuth(data.user);
+  return {
+    success: true,
+    user: hydrated,
+    authProvider: "SUPABASE_AUTH",
+  };
+}
+
+/**
+ * Supabase Auth 회원가입 + public.profiles 자동 생성
+ */
+export async function signUpWithSupabaseEmail(params: {
+  email: string;
+  password: string;
+  role: UserRole;
+  companyName: string;
+  businessNumber?: string;
+  address?: string;
+  deliveryRegions?: string[];
+}): Promise<{
+  success: boolean;
+  authUserId?: string;
+  needsEmailConfirm?: boolean;
+  error?: string;
+}> {
+  const supabase = createClient();
+  const normalizedEmail = params.email.trim().toLowerCase();
+
+  const { data, error } = await supabase.auth.signUp({
+    email: normalizedEmail,
+    password: params.password,
+    options: {
+      data: {
+        role: params.role,
+        company_name: params.companyName,
+      },
+    },
+  });
+
+  if (error) {
+    return {
+      success: false,
+      error: mapSupabaseAuthError(error.message),
+    };
+  }
+
+  const userId = data.user?.id;
+  if (userId) {
+    // public.profiles 동기화 (FK 연결 보장)
+    try {
+      await supabase.from("profiles").upsert(
+        {
+          id: userId,
+          role: params.role,
+          company_name: params.companyName,
+          business_number: params.businessNumber || null,
+          address: params.address || null,
+          delivery_regions: params.deliveryRegions || [],
+          is_admin_managed: false,
+          trust_score: 100.0,
+        },
+        { onConflict: "id" }
+      );
+    } catch {
+      // profiles 트리거가 이미 생성했거나 RLS 제한 시 무시
+    }
+  }
+
+  return {
+    success: true,
+    authUserId: userId,
+    needsEmailConfirm: !data.session,
+  };
+}
+
+/**
+ * Supabase Auth 로그아웃
+ */
+export async function signOutFromSupabase(): Promise<void> {
+  try {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+  } catch {
+    // 로컬 로그아웃은 계속 진행
+  }
+}
+
+/**
+ * 로컬 저장소에도 최신 Supabase Auth 계정을 미러링하여 기존 화면 호환성 유지
+ */
+export function mirrorUserToLocalRegistry(user: UserAccount) {
+  try {
+    const exists = getRegisteredUsers().some(
+      (u) => u.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+    );
+    if (!exists) {
+      registerUser({
+        email: user.email,
+        password: "supabase-auth-managed",
+        name: user.name,
+        role: user.role,
+        badge: user.badge,
+        description: user.description,
+        businessNumber: user.businessNumber,
+        representative: user.representative,
+        phone: user.phone,
+        address: user.address,
+        cuisine: user.cuisine,
+        monthlySpend: user.monthlySpend,
+        paymentTerms: user.paymentTerms,
+        categories: user.categories,
+        regions: user.regions,
+        status: user.status || "ACTIVE",
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
