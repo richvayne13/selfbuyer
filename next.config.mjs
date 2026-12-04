@@ -1,9 +1,10 @@
 /** @type {import('next').NextConfig} */
+const isVercel = Boolean(process.env.VERCEL);
 const isProd = process.env.NODE_ENV === "production";
-const basePath = isProd ? "/selfbuyer" : "";
+const basePath = !isVercel && isProd ? "/selfbuyer" : "";
 
 const nextConfig = {
-  output: "export",
+  ...(isVercel ? {} : { output: "export" }),
   outputFileTracing: false,
   basePath: basePath,
   assetPrefix: basePath ? `${basePath}/` : undefined,
