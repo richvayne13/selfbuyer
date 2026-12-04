@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import BidTableLogo from "@/components/layout/BidTableLogo";
+import { NavbarNotificationBell } from "@/components/layout/NavbarNotificationBell";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -154,11 +155,15 @@ export function Navbar() {
                 )}
                 <Link
                   href="/mypage"
-                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-800 text-xs sm:text-sm font-bold transition-all shrink-0 whitespace-nowrap"
+                  title="마이페이지"
+                  className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-800 text-xs sm:text-sm font-bold transition-all shrink-0 whitespace-nowrap"
                 >
                   <User className="w-4 h-4 text-blue-600 shrink-0" />
                   <span className="whitespace-nowrap">{currentUser.name}</span>
                 </Link>
+
+                {/* 종 아이콘 알림 (프로필 아이콘 바로 우측) */}
+                <NavbarNotificationBell />
 
                 <button
                   type="button"
@@ -170,7 +175,7 @@ export function Navbar() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center space-x-2 sm:space-x-3 shrink-0 whitespace-nowrap">
+              <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0 whitespace-nowrap">
                 <Link
                   href="/login"
                   className="text-xs sm:text-sm font-semibold text-gray-600 hover:text-blue-600 px-2 py-1.5 transition-colors whitespace-nowrap"
@@ -185,6 +190,16 @@ export function Navbar() {
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>시작하기</span>
                 </button>
+                {/* 마이페이지 프로필 아이콘 & 종 알림 아이콘 분리 배치 */}
+                <Link
+                  href="/mypage"
+                  title="마이페이지"
+                  aria-label="마이페이지"
+                  className="p-2 rounded-xl border border-gray-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-gray-700 hover:text-blue-600 transition-all flex items-center justify-center"
+                >
+                  <User className="w-4 h-4" />
+                </Link>
+                <NavbarNotificationBell />
               </div>
             )}
 

@@ -74,7 +74,7 @@ export interface UnifiedRfq {
   contracts?: Array<any>;
 }
 
-const STORAGE_KEY = "bidplate_unified_rfqs_v3";
+const STORAGE_KEY = "bidplate_unified_rfqs_v4";
 
 // 살롱순라 기본 정기 식자재 공고 (기본 탑재)
 export const SEED_RFQS: UnifiedRfq[] = [
@@ -160,10 +160,10 @@ export const SEED_RFQS: UnifiedRfq[] = [
         price_lock_type: "FIXED",
         created_at: "2026-11-21T09:30:00.000Z",
         profiles: {
-          company_name: "벨엘미트 (마장동 축산 도소매)",
-          address: "서울특별시 성동구 마장로27길 6 (마장동 1층)",
-          business_number: "258-40-00129",
-          phone: "010-7475-7410",
+          company_name: "순라정육",
+          address: "서울특별시 종로구 서순라길 89-4 1층",
+          business_number: "201-86-54321",
+          phone: "010-2222-3333",
           rating: 5.0,
         },
         bid_items: [
@@ -235,6 +235,7 @@ export function getUnifiedRfqById(id: string): UnifiedRfq | null {
 // 1. 구매자: 새 견적 요청서(PR) 등록 -> 스토어에 즉시 저장
 export function createUnifiedRfq(
   rfqInput: {
+    id?: string;
     restaurant_id: string;
     title: string;
     region: string;
@@ -270,7 +271,7 @@ export function createUnifiedRfq(
     current_unit_price: number | null;
   }>
 ): UnifiedRfq {
-  const rfqId = `rfq-${Date.now()}`;
+  const rfqId = rfqInput.id || `rfq-${Date.now()}`;
   const now = new Date().toISOString();
 
   const rfq_items: UnifiedRfqItem[] = items.map((item, idx) => ({
@@ -395,6 +396,7 @@ export function submitUnifiedBid(
 
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rfqs));
+    window.dispatchEvent(new Event("selfbuyer:rfq_updated"));
   }
 
   return { success: true, bidId };

@@ -246,10 +246,10 @@ export default function LoginPage() {
               🍝 살롱순라
             </button>
             <button
-              onClick={() => handleQuickLogin("supplier1@bidtable.com")}
+              onClick={() => handleQuickLogin("soonra@meat.com")}
               className="p-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors"
             >
-              🥩 한결축산
+              🥩 순라정육
             </button>
             <button
               onClick={() => handleQuickLogin("richman2561", "11qqaazz..")}

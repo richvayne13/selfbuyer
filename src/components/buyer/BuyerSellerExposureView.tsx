@@ -35,27 +35,6 @@ const NEIGHBOR_STORES = [
     appeal: ["익선동 한옥 다이닝 · 와인바", "결제일 칼입금 · 영업 6년차"],
     wanted: ["살치 (초이스 냉장)", "차돌박이", "채끝등심"],
   },
-  {
-    name: "퍼블릭 도원",
-    badge: "영업 5년차",
-    extraBadge: "🛡️ 안심결제 인증",
-    appeal: ["복합 문화 다이닝 라운지", "냉동 벌크팩 정기 대량 발주"],
-    wanted: ["살치 (EXCEL)", "알목심", "우삼겹"],
-  },
-  {
-    name: "더 멜란지",
-    badge: "직전년도 매출 5억+",
-    extraBadge: "영업 4년차",
-    appeal: ["스테이크 & 파스타 전문점", "주 3회 새벽 정기 입고"],
-    wanted: ["채끝 (TEYS)", "부채살", "안심"],
-  },
-  {
-    name: "영춘옥",
-    badge: "직전년도 매출 20억+",
-    extraBadge: "🔥 활성화 매장",
-    appeal: ["종로3가 전통 우육 곰탕 노포", "월 발주액 2,000만원+"],
-    wanted: ["차돌박이", "양지 / 사태", "우골"],
-  },
 ];
 
 export function BuyerSellerExposureView({

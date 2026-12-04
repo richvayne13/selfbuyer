@@ -80,7 +80,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
 
     // 2. 다른 탭/창에서 세션 변경 또는 중복 로그인 발생 감지
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === "bidplate_current_session_v3" || e.key === "bidplate_active_session_tokens_v3") {
+      if (e.key === "bidplate_current_session_v4" || e.key === "bidplate_active_session_tokens_v4") {
         const latestSession = getCurrentSession();
         if (!latestSession) {
           setCurrentUser(null);
@@ -94,7 +94,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     const checkInterval = setInterval(() => {
       const current = getCurrentSession();
       if (current && current.email && (current as any).sessionToken) {
-        const rawMap = localStorage.getItem("bidplate_active_session_tokens_v3");
+        const rawMap = localStorage.getItem("bidplate_active_session_tokens_v4");
         if (rawMap) {
           try {
             const map = JSON.parse(rawMap);

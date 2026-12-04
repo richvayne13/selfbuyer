@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
-import { createUnifiedRfq, UnifiedRfq } from "@/lib/unified-rfq-store";
+import { createClient } from "@/lib/supabase/client";
+import { createUnifiedRfq, getUnifiedRfqById, UnifiedRfq } from "@/lib/unified-rfq-store";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
 import {
   KakaoNotifyResult,
@@ -29,6 +30,9 @@ import {
   Globe,
   FileSpreadsheet,
   Briefcase,
+  Loader2,
+  Gavel,
+  Check,
 } from "lucide-react";
 
 interface PrRow {
@@ -74,15 +78,43 @@ const QUOTE_ACCEPT_MIN_DAYS = 1;
 const QUOTE_ACCEPT_MAX_DAYS = 30;
 const QUOTE_ACCEPT_MARKS = [1, 3, 7, 14, 21, 30];
 
-const MIN_VALID_MIN_MONTHS = 1;
-const MIN_VALID_MAX_MONTHS = 12;
-const MIN_VALID_MARKS = [1, 3, 6, 9, 12];
+const MIN_VALID_STEPS = [
+  { label: "1주", fullLabel: "최소 1주 이상 단가 유지", months: 1 },
+  { label: "2주", fullLabel: "최소 2주 이상 단가 유지", months: 1 },
+  { label: "3주", fullLabel: "최소 3주 이상 단가 유지", months: 1 },
+  { label: "1개월", fullLabel: "최소 1개월 이상 단가 유지", months: 1 },
+  { label: "2개월", fullLabel: "최소 2개월 이상 단가 유지", months: 2 },
+  { label: "3개월(추천)", fullLabel: "최소 3개월 이상 단가 유지 (추천)", months: 3 },
+  { label: "4개월", fullLabel: "최소 4개월 이상 단가 유지", months: 4 },
+  { label: "5개월", fullLabel: "최소 5개월 이상 단가 유지", months: 5 },
+  { label: "6개월", fullLabel: "최소 6개월 이상 단가 유지", months: 6 },
+  { label: "9개월", fullLabel: "최소 9개월 이상 단가 유지", months: 9 },
+  { label: "1년", fullLabel: "최소 1년(12개월) 이상 단가 유지", months: 12 },
+];
+const MIN_VALID_MARK_INDICES = [0, 1, 2, 3, 5, 8, 10];
 
-const DELIVERY_CYCLE_OPTIONS = [
-  { label: "주 2회 정기 배송", days: ["화", "금"] },
-  { label: "주 3회 정기 배송 (화·목·토)", days: ["화", "목", "토"] },
-  { label: "매일 배송 (주 6일)", days: ["월", "화", "수", "목", "금", "토"] },
-  { label: "필요 시 수시 발주", days: ["수시"] },
+const WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"];
+const DELIVERY_TIME_OPTIONS = [
+  "오전 10시 전 (새벽/아침)",
+  "오후 2시~5시 (브레이크타임)",
+  "배송 시간 협의 가능",
+];
+const PAYMENT_TERM_OPTIONS = [
+  "셀프바이어 안심결제 (초기 3회)",
+  "월말 정산 (후불)",
+  "익월 10일 정산",
+  "인수 즉시 결제 (카드/계좌이체)",
+];
+const ORIGIN_PREF_OPTIONS = [
+  "상관없음 (단가·품질 우선)",
+  "국내산(한우/한돈) 우선",
+  "미국산 선호",
+  "호주산 선호",
+];
+const PROCESSING_TYPE_OPTIONS = [
+  "원육(박스) 그대로 납품",
+  "매장 규격 세절·손질 희망",
+  "진공 소분 포장 (1~2kg)",
 ];
 
 interface BuyerPurchaseRequestProps {
@@ -154,21 +186,18 @@ export function BuyerPurchaseRequest({
   const [rows, setRows] = useState<PrRow[]>(initialRows);
 
   // 핵심 필수 옵션 2종 (슬라이더 기반 설정)
+  const supabase = useMemo(() => createClient(), []);
   const [quoteAcceptDays, setQuoteAcceptDays] = useState<number>(7);
-  const [minValidMonths, setMinValidMonths] = useState<number>(3);
+  const [minValidIndex, setMinValidIndex] = useState<number>(5); // 기본 3개월(추천)
+
+  const currentMinValid = MIN_VALID_STEPS[minValidIndex] || MIN_VALID_STEPS[5];
 
   const quoteAcceptPeriod = useMemo(
     () => `${quoteAcceptDays}일 이내 마감${quoteAcceptDays === 7 ? " (추천)" : ""}`,
     [quoteAcceptDays]
   );
 
-  const minValidPeriod = useMemo(
-    () =>
-      minValidMonths === 12
-        ? "최소 1년(12개월) 이상 단가 유지"
-        : `최소 ${minValidMonths}개월 이상 단가 유지${minValidMonths === 3 ? " (추천)" : ""}`,
-    [minValidMonths]
-  );
+  const minValidPeriod = currentMinValid.fullLabel;
 
   const quoteAcceptPercent = useMemo(
     () =>
@@ -179,23 +208,34 @@ export function BuyerPurchaseRequest({
   );
 
   const minValidPercent = useMemo(
-    () =>
-      ((minValidMonths - MIN_VALID_MIN_MONTHS) /
-        (MIN_VALID_MAX_MONTHS - MIN_VALID_MIN_MONTHS)) *
-      100,
-    [minValidMonths]
+    () => (minValidIndex / (MIN_VALID_STEPS.length - 1)) * 100,
+    [minValidIndex]
   );
 
-  // AI 추천 추가 실무 옵션 (회의 요청: "견적 허용 기간과 최소 유효기간 말고 더 설정할 게 있을지")
-  const [deliveryCycle, setDeliveryCycle] = useState(DELIVERY_CYCLE_OPTIONS[1].label);
-  const [deliveryTimeSlot, setDeliveryTimeSlot] = useState("오전 10시 전 (새벽/아침 배송)");
+  // 추가 거래 조건 4종 (전부 토글 버튼 UI)
+  const [selectedDeliveryDays, setSelectedDeliveryDays] = useState<string[]>(["화", "목", "토"]);
+  const [deliveryTimeSlot, setDeliveryTimeSlot] = useState(DELIVERY_TIME_OPTIONS[0]);
   const [paymentTerms, setPaymentTerms] = useState(
-    currentUser?.safePayOptIn ? "셀프바이어 안심결제 (초기 3회)" : "월말 정산"
+    currentUser?.safePayOptIn ? PAYMENT_TERM_OPTIONS[0] : PAYMENT_TERM_OPTIONS[1]
   );
-  const [originPreference, setOriginPreference] = useState("상관없음 (단가·품질 우선)");
-  const [processingType, setProcessingType] = useState("원육(박스) 그대로 납품");
+  const [originPreference, setOriginPreference] = useState(ORIGIN_PREF_OPTIONS[0]);
+  const [processingType, setProcessingType] = useState(PROCESSING_TYPE_OPTIONS[0]);
   const [sampleRequested, setSampleRequested] = useState(true);
   const [specialNote, setSpecialNote] = useState("");
+
+  const toggleDeliveryDay = (day: string) => {
+    setSelectedDeliveryDays((prev) => {
+      if (prev.includes(day)) {
+        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+      }
+      return WEEKDAYS.filter((w) => w === day || prev.includes(w));
+    });
+  };
+
+  // 발송 완료 후 실시간 입찰 도착 대기(로딩) 상태
+  const [liveBids, setLiveBids] = useState<
+    Array<{ id: string; supplierName: string; priceLabel: string; moqLabel: string; createdAt: string }>
+  >([]);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedRfq, setSubmittedRfq] = useState<UnifiedRfq | null>(null);
@@ -247,7 +287,83 @@ export function BuyerPurchaseRequest({
     setRows((prev) => prev.filter((r) => r.id !== id));
   };
 
-  const handleSubmitPR = (e: React.FormEvent) => {
+  // 발송된 구매요청서에 도착하는 실시간 입찰 내역 자동 조회 (로딩 화면 실시간 업데이트)
+  useEffect(() => {
+    if (!submittedRfq?.id) return;
+    const fetchIncomingBids = async () => {
+      const merged: Array<{
+        id: string;
+        supplierName: string;
+        priceLabel: string;
+        moqLabel: string;
+        createdAt: string;
+      }> = [];
+      const seen = new Set<string>();
+
+      try {
+        const { data } = await supabase
+          .from("bids")
+          .select(
+            "id, moq_amount, created_at, profiles(company_name), bid_items(package_price, package_weight, rfq_items(monthly_qty))"
+          )
+          .eq("rfq_id", submittedRfq.id)
+          .order("created_at", { ascending: false });
+
+        for (const b of (data || []) as any[]) {
+          seen.add(b.id);
+          let est = 0;
+          for (const bi of b.bid_items || []) {
+            const w = Number(bi.package_weight) || 1;
+            const p = Number(bi.package_price) || 0;
+            const qty = Number(bi.rfq_items?.monthly_qty) || 1;
+            est += (p / w) * qty;
+          }
+          merged.push({
+            id: b.id,
+            supplierName: b.profiles?.company_name || "순라정육",
+            priceLabel:
+              est > 0
+                ? `월 예상 ${Math.round(est).toLocaleString()}원`
+                : `MOQ ${Number(b.moq_amount || 0).toLocaleString()}원`,
+            moqLabel: `MOQ ${Number(b.moq_amount || 0).toLocaleString()}원`,
+            createdAt: b.created_at,
+          });
+        }
+      } catch {
+        // fallback to unified store
+      }
+
+      const localRfq = getUnifiedRfqById(submittedRfq.id);
+      for (const lb of localRfq?.bids || []) {
+        if (seen.has(lb.id)) continue;
+        seen.add(lb.id);
+        let est = 0;
+        for (const bi of lb.bid_items || []) {
+          const rItem = localRfq?.rfq_items.find((ri) => ri.id === bi.rfq_item_id);
+          const unitPrice = (Number(bi.package_price) || 0) / (Number(bi.package_weight) || 1);
+          est += unitPrice * (rItem?.monthly_qty || 1);
+        }
+        merged.push({
+          id: lb.id,
+          supplierName: lb.profiles?.company_name || "공급사",
+          priceLabel:
+            est > 0
+              ? `월 예상 ${Math.round(est).toLocaleString()}원`
+              : `MOQ ${(lb.moq_amount || 0).toLocaleString()}원`,
+          moqLabel: `MOQ ${(lb.moq_amount || 0).toLocaleString()}원`,
+          createdAt: lb.created_at,
+        });
+      }
+
+      setLiveBids(merged);
+    };
+
+    void fetchIncomingBids();
+    const timer = setInterval(() => void fetchIncomingBids(), 5000);
+    return () => clearInterval(timer);
+  }, [submittedRfq?.id, supabase]);
+
+  const handleSubmitPR = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -269,19 +385,55 @@ export function BuyerPurchaseRequest({
       }
     }
 
-    const cycleObj =
-      DELIVERY_CYCLE_OPTIONS.find((o) => o.label === deliveryCycle) || DELIVERY_CYCLE_OPTIONS[1];
-
     const deadlineDate = new Date();
     deadlineDate.setDate(deadlineDate.getDate() + quoteAcceptDays);
+    const regionValue = currentUser?.regions?.[0] || "서울특별시 종로구";
+    const restaurantId =
+      currentUser?.role === "RESTAURANT" &&
+      /^[0-9a-f-]{36}$/i.test(currentUser.id)
+        ? currentUser.id
+        : "b0000000-0000-0000-0000-000000000001";
+
+    // 1. Supabase public.rfqs 실시간 저장 (가입한 모든 셀러 화면에 즉시 노출!)
+    let dbRfqId: string | null = null;
+    try {
+      const { data: insertedRfq } = await supabase
+        .from("rfqs")
+        .insert({
+          restaurant_id: restaurantId,
+          title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
+          region: regionValue,
+          contract_months: currentMinValid.months,
+          delivery_days: selectedDeliveryDays,
+          payment_terms: paymentTerms,
+          deadline: deadlineDate.toISOString(),
+          status: "OPEN",
+          quote_accept_period: quoteAcceptPeriod,
+          min_valid_period: minValidPeriod,
+          delivery_time_slot: deliveryTimeSlot,
+          origin_preference: originPreference,
+          processing_type: processingType,
+          sample_requested: sampleRequested,
+          special_note: specialNote.trim() || null,
+        })
+        .select("id")
+        .single();
+
+      if (insertedRfq?.id) {
+        dbRfqId = insertedRfq.id;
+      }
+    } catch {
+      // 오프라인/권한 실패 시 로컬 통합 스토어 폴백 유지
+    }
 
     const created = createUnifiedRfq(
       {
-        restaurant_id: currentUser?.id || `buyer-${Date.now()}`,
+        id: dbRfqId || undefined,
+        restaurant_id: restaurantId,
         title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
-        region: currentUser?.regions?.[0] || "서울 종로/중구",
-        contract_months: minValidMonths,
-        delivery_days: cycleObj.days,
+        region: regionValue,
+        contract_months: currentMinValid.months,
+        delivery_days: selectedDeliveryDays,
         payment_terms: paymentTerms,
         deadline: deadlineDate.toISOString(),
         quote_accept_period: quoteAcceptPeriod,
@@ -294,7 +446,7 @@ export function BuyerPurchaseRequest({
       },
       {
         company_name: companyName.trim(),
-        address: currentUser?.address || "서울 종로구",
+        address: currentUser?.address || regionValue,
         business_number: currentUser?.businessNumber || "-",
         representative: currentUser?.representative || `${companyName.trim()} 대표`,
         phone: currentUser?.phone || "-",
@@ -319,8 +471,10 @@ export function BuyerPurchaseRequest({
       })
     );
 
-    setSubmittedRfq(created);
+    const finalRfq = dbRfqId ? { ...created, id: dbRfqId } : created;
+    setSubmittedRfq(finalRfq);
     if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("selfbuyer:rfq_updated", { detail: finalRfq }));
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
@@ -337,7 +491,7 @@ export function BuyerPurchaseRequest({
       storeName: companyName.trim(),
       location: locationSummary,
       priceText: priceSummary,
-      rfqId: created.id,
+      rfqId: finalRfq.id,
     });
   };
 
@@ -363,6 +517,65 @@ export function BuyerPurchaseRequest({
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
+            {/* 실시간 견적 접수중 상태 + 도착 입찰 로딩/리스트 패널 */}
+            <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600" />
+                  </span>
+                  <span className="text-xs font-black text-emerald-900">
+                    🟢 견적 접수중 ({submittedRfq.quote_accept_period || `${quoteAcceptDays}일 이내 마감`})
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold text-emerald-700">
+                  도착 입찰 {liveBids.length}건
+                </span>
+              </div>
+
+              {liveBids.length === 0 ? (
+                <div className="p-4 rounded-xl bg-white border border-emerald-200/80 flex items-center gap-3 text-xs text-slate-600">
+                  <Loader2 className="w-5 h-5 text-blue-600 animate-spin shrink-0" />
+                  <div>
+                    <p className="font-extrabold text-slate-900">
+                      등록된 공급사(순라정육 등)의 입찰 견적을 실시간으로 기다리는 중...
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      판매자가 입찰 가격을 제출하면 이곳과 우측 상단 종(🔔) 알림에 즉시 표시됩니다.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {liveBids.map((bid) => (
+                    <div
+                      key={bid.id}
+                      className="p-3.5 rounded-xl bg-white border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <Gavel className="w-4 h-4" />
+                        </div>
+                        <div className="text-xs">
+                          <span className="font-black text-slate-900 block">
+                            {bid.supplierName} · {bid.priceLabel}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{bid.moqLabel}</span>
+                        </div>
+                      </div>
+                      <Link
+                        href={`/rfq/live?id=${encodeURIComponent(submittedRfq.id)}`}
+                        className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black text-center transition"
+                      >
+                        실시간 입찰 현황 보기 →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* 판매자용 카카오톡 알림 실제 전송 결과 (실패 시 원인 그대로 표시) */}
             <KakaoNotifyStatusBanner
               loading={kakaoSending}
@@ -821,34 +1034,34 @@ export function BuyerPurchaseRequest({
                       <span>최소 유효 기간</span>
                     </label>
                     <span className="px-3 py-1 rounded-xl bg-indigo-600 text-white font-black text-xs tabular-nums shadow-xs">
-                      {minValidMonths === 12 ? "최소 1년(12개월)" : `최소 ${minValidMonths}개월`}
+                      최소 {currentMinValid.label}
                     </span>
                   </div>
                   <div className="pt-1 space-y-2">
                     <input
                       type="range"
-                      min={MIN_VALID_MIN_MONTHS}
-                      max={MIN_VALID_MAX_MONTHS}
+                      min={0}
+                      max={MIN_VALID_STEPS.length - 1}
                       step={1}
-                      value={minValidMonths}
-                      onChange={(e) => setMinValidMonths(Number(e.target.value))}
-                      aria-label="최소 유효 기간 (개월 단위)"
+                      value={minValidIndex}
+                      onChange={(e) => setMinValidIndex(Number(e.target.value))}
+                      aria-label="최소 유효 기간 (1주~1년)"
                       className="w-full h-2.5 rounded-full appearance-none cursor-pointer accent-indigo-600"
                       style={{
                         background: `linear-gradient(to right, #4f46e5 0%, #4f46e5 ${minValidPercent}%, #cbd5e1 ${minValidPercent}%, #cbd5e1 100%)`,
                       }}
                     />
                     <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 tabular-nums px-0.5">
-                      {MIN_VALID_MARKS.map((m) => (
+                      {MIN_VALID_MARK_INDICES.map((idx) => (
                         <button
-                          key={m}
+                          key={idx}
                           type="button"
-                          onClick={() => setMinValidMonths(m)}
+                          onClick={() => setMinValidIndex(idx)}
                           className={`cursor-pointer transition hover:text-indigo-600 ${
-                            minValidMonths === m ? "text-indigo-600 font-black" : ""
+                            minValidIndex === idx ? "text-indigo-600 font-black" : ""
                           }`}
                         >
-                          {m === 3 ? "3개월(추천)" : m === 12 ? "1년(12개월)" : `${m}개월`}
+                          {MIN_VALID_STEPS[idx].label}
                         </button>
                       ))}
                     </div>
@@ -924,101 +1137,157 @@ export function BuyerPurchaseRequest({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            {/* 1. 희망 배송 주기 & 시간대 */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-              <label className="font-black text-slate-900 flex items-center gap-1.5">
-                <Truck className="w-4 h-4 text-blue-600" />
-                <span>희망 배송 주기 &amp; 시간대</span>
-              </label>
-              <select
-                value={deliveryCycle}
-                onChange={(e) => setDeliveryCycle(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
-              >
-                {DELIVERY_CYCLE_OPTIONS.map((c) => (
-                  <option key={c.label} value={c.label}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={deliveryTimeSlot}
-                onChange={(e) => setDeliveryTimeSlot(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700"
-              >
-                <option value="오전 10시 전 (새벽/아침 배송)">오전 10시 전 (새벽/아침)</option>
-                <option value="오후 2시~5시 (브레이크타임)">오후 2시~5시 (브레이크타임)</option>
-                <option value="배송 시간 협의 가능">배송 시간 협의 가능</option>
-              </select>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {/* 1. 희망 배송 주기(월~일 토글 버튼) & 시간대 */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-black text-slate-900 flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-blue-600" />
+                  <span>희망 배송 요일 &amp; 시간대</span>
+                </label>
+                <span className="text-[11px] font-extrabold text-blue-600">
+                  주 {selectedDeliveryDays.length}회 ({selectedDeliveryDays.join("·")})
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAYS.map((day) => {
+                  const active = selectedDeliveryDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleDeliveryDay(day)}
+                      className={`py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer ${
+                        active
+                          ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-300"
+                          : "bg-white text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {DELIVERY_TIME_OPTIONS.map((slot) => {
+                  const active = deliveryTimeSlot === slot;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => setDeliveryTimeSlot(slot)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        active
+                          ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* 2. 희망 결제 조건 */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            {/* 2. 희망 결제 조건 (토글 버튼) */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <label className="font-black text-slate-900 flex items-center gap-1.5">
                 <CreditCard className="w-4 h-4 text-emerald-600" />
                 <span>희망 결제 조건</span>
               </label>
-              <select
-                value={paymentTerms}
-                onChange={(e) => setPaymentTerms(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
-              >
-                <option value="셀프바이어 안심결제 (초기 3회)">셀프바이어 안심결제 (초기 3회)</option>
-                <option value="월말 정산">월말 정산 (후불)</option>
-                <option value="익월 10일 정산">익월 10일 정산</option>
-                <option value="인수 즉시 결제 (카드/계좌이체)">인수 즉시 결제 (초특가 유리)</option>
-              </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {PAYMENT_TERM_OPTIONS.map((term) => {
+                  const active = paymentTerms === term;
+                  return (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => setPaymentTerms(term)}
+                      className={`px-3 py-2.5 rounded-xl text-left text-[11px] font-extrabold border transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
+                        active
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-200"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
+                      }`}
+                    >
+                      <span>{term}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
               <p className="text-[10px] text-slate-500 leading-snug">
                 안심결제 또는 즉시 결제를 선택하면 공급사 특가 제안 확률이 높아집니다.
               </p>
             </div>
 
-            {/* 3. 원산지 선호 */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            {/* 3. 원산지 선호 조건 (토글 버튼) */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <label className="font-black text-slate-900 flex items-center gap-1.5">
                 <Globe className="w-4 h-4 text-indigo-600" />
                 <span>원산지 선호 조건</span>
               </label>
-              <select
-                value={originPreference}
-                onChange={(e) => setOriginPreference(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
-              >
-                <option value="상관없음 (단가·품질 우선)">상관없음 (단가·품질 우선)</option>
-                <option value="국내산(한우/한돈) 우선">국내산(한우/한돈) 우선</option>
-                <option value="미국산 선호">미국산 선호</option>
-                <option value="호주산 선호">호주산 선호</option>
-              </select>
-              <p className="text-[10px] text-slate-500 leading-snug">
-                대체 원산지 추천을 허용하면 원가 절감 폭이 더 커집니다.
-              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ORIGIN_PREF_OPTIONS.map((opt) => {
+                  const active = originPreference === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setOriginPreference(opt)}
+                      className={`px-3 py-2.5 rounded-xl text-left text-[11px] font-extrabold border transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
+                        active
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-200"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      <span>{opt}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* 4. 가공/세절 & 테스트 샘플 */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            {/* 4. 가공·세절 & 샘플 요청 (토글 버튼) */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <label className="font-black text-slate-900 flex items-center gap-1.5">
                 <Scissors className="w-4 h-4 text-amber-600" />
                 <span>가공·세절 &amp; 샘플 요청</span>
               </label>
-              <select
-                value={processingType}
-                onChange={(e) => setProcessingType(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
+              <div className="grid grid-cols-1 gap-1.5">
+                {PROCESSING_TYPE_OPTIONS.map((proc) => {
+                  const active = processingType === proc;
+                  return (
+                    <button
+                      key={proc}
+                      type="button"
+                      onClick={() => setProcessingType(proc)}
+                      className={`px-3 py-2 rounded-xl text-left text-[11px] font-extrabold border transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
+                        active
+                          ? "bg-amber-500 text-white border-amber-600 shadow-sm ring-2 ring-amber-200"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-amber-300"
+                      }`}
+                    >
+                      <span>{proc}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSampleRequested((prev) => !prev)}
+                className={`w-full px-3 py-2.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer flex items-center justify-between ${
+                  sampleRequested
+                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                    : "bg-white text-slate-500 border-slate-200 hover:border-blue-300"
+                }`}
               >
-                <option value="원육(박스) 그대로 납품">원육(박스) 그대로 납품</option>
-                <option value="매장 규격 세절·손질 희망">매장 규격 세절·손질 희망</option>
-                <option value="진공 소분 포장 (1~2kg 단위)">진공 소분 포장 (1~2kg)</option>
-              </select>
-              <label className="flex items-center gap-2 cursor-pointer pt-0.5 text-[11px] font-bold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={sampleRequested}
-                  onChange={(e) => setSampleRequested(e.target.checked)}
-                  className="w-4 h-4 rounded text-blue-600 border-slate-300"
-                />
                 <span>계약 전 샘플 육류(테스트) 선요청</span>
-              </label>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20">
+                  {sampleRequested ? "ON ✓" : "OFF"}
+                </span>
+              </button>
             </div>
           </div>
 

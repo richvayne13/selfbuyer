@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { useRole } from "@/contexts/RoleContext";
+import { getUnifiedRfqs, getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
 import {
   Search,
   MapPin,
@@ -19,6 +22,7 @@ import {
 } from "lucide-react";
 
 interface StoreItem {
+  rfqId?: string;
   name: string;
   category: string;
   tagline: string;
@@ -33,10 +37,14 @@ interface StoreItem {
   location: string;
   monthlyMeatKg?: string;
   targetPriceHighlight?: string;
+  deadline?: string;
+  quoteAcceptPeriod?: string;
+  isReceivingQuotes?: boolean;
 }
 
-const STORES: StoreItem[] = [
+const DEFAULT_STORES: StoreItem[] = [
   {
+    rfqId: "d0000000-0000-0000-0000-000000000001",
     name: "살롱순라",
     category: "유러피안 한옥 다이닝 & 펍",
     tagline: "종로구 익선동 한옥 와인바",
@@ -46,127 +54,18 @@ const STORES: StoreItem[] = [
       rating: 5.0,
       reviewText: "결제일(익월 10일) 전액 칼입금, 3년 연속 미수금 0원 우수 매장",
     },
-    wantedMeat: ["살치 (초이스 냉장)", "차돌백이 (미국산)", "채끝등심 (TEYS GF)", "안심 (AMH S등급)"],
-    wantedSeafood: ["생연어 슈페리어", "블랙타이거 새우", "가리비 관자", "홍합"],
-    location: "서울 종로구 율곡로 8길 75",
+    wantedMeat: ["살치 (초이스 냉장)", "차돌박이 (미국산)", "채끝등심 (TEYS GF)", "안심 (AMH S등급)"],
+    wantedSeafood: ["생연어 슈페리어", "블랙타이거 새우"],
+    location: "서울특별시 종로구 율곡로8길 75 (익선동)",
     monthlyMeatKg: "월 약 600kg",
-    targetPriceHighlight: "살치살 32,500원 이하 / 알목심 25,900원 이하",
-  },
-  {
-    name: "퍼블릭 도원",
-    category: "복합 문화 다이닝",
-    tagline: "미식 & 와인 페어링 라운지",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 32,
-      rating: 4.9,
-      reviewText: "대량 발주 중심, 규격 오차 없는 냉동 벌크팩 선호",
-    },
-    wantedMeat: ["살치 (EXCEL 냉동)", "알목심 (초이스 냉동)", "우삼겹"],
-    wantedSeafood: ["냉동 오징어채", "바지락살", "칵테일 새우"],
-    location: "서울 종로구 인사동길",
-    monthlyMeatKg: "월 약 450kg",
-    targetPriceHighlight: "냉동 살치 27,500원 / 냉동 알목심 16,000원",
-  },
-  {
-    name: "더 멜란지",
-    category: "캐주얼 브런치 & 스테이크",
-    tagline: "스테이크 & 파스타 전문점",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 26,
-      rating: 4.9,
-      reviewText: "마블링 균일도 중시, 주 3회 정기 입고",
-    },
-    wantedMeat: ["살치 (초이스 냉동)", "채끝 (TEYS GF 동결)", "부채살"],
-    wantedSeafood: ["냉동 흰다리새우", "연어 필렛", "통문어"],
-    location: "서울 종로구 삼청로",
-    monthlyMeatKg: "월 약 380kg",
-    targetPriceHighlight: "채끝 28,500원 / 냉동 살치 27,500원",
-  },
-  {
-    name: "이층 양옥",
-    category: "프렌치-이탈리안 비스트로",
-    tagline: "익선동 핫플레이스 스테이크",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 19,
-      rating: 4.8,
-      reviewText: "스테이크 메뉴 인기 급상승, 안심·채끝 소싱 시급",
-    },
-    wantedMeat: ["안심 (호주산 S등급)", "채끝등심 (냉장)", "살치살"],
-    wantedSeafood: ["가리비 관자", "바질페스토용 조개", "오징어 링"],
-    location: "서울 종로구 돈화문로11나길",
-    monthlyMeatKg: "월 약 320kg",
-    targetPriceHighlight: "안심 44,000원 이하",
-  },
-  {
-    name: "영춘옥",
-    category: "80년 전통 한우·우육 곰탕 전문 노포",
-    tagline: "종로 3가 곰탕·수육 원조",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 84,
-      rating: 5.0,
-      reviewText: "월 발주액 2천만 원 이상, 기름기 적은 원육 대량 구매",
-    },
-    wantedMeat: ["차돌박이 (냉동 슬라이스)", "양지 / 사태", "우골 / 사골"],
-    wantedSeafood: ["국물용 다시 멸치", "건새우"],
-    location: "서울 종로구 돈의동 (종로3가역)",
-    monthlyMeatKg: "월 약 850kg",
-    targetPriceHighlight: "차돌박이 20,000원 / 양지 대량 공급",
-  },
-  {
-    name: "마장 미트라운지",
-    category: "성수-마장 프리미엄 비프 다이닝",
-    tagline: "마장동 축산시장 직송 와인 비스트로",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 31,
-      rating: 4.9,
-      reviewText: "마장동 인근 새벽 직배송 희망, 신선 냉장 원육 우선 구매",
-    },
-    wantedMeat: ["살치 (초이스 냉장)", "안심 (AMH S등급)", "채끝등심 (TEYS GF)"],
-    wantedSeafood: ["블랙타이거 새우", "가리비 관자"],
-    location: "서울 성동구 마장로",
-    monthlyMeatKg: "월 약 500kg",
-    targetPriceHighlight: "살치살 32,500원 / 안심 44,000원",
-  },
-  {
-    name: "압구정 비프하우스",
-    category: "정통 아메리칸 스테이크하우스",
-    tagline: "강남 로데오 드라이에이징 스테이크",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 57,
-      rating: 5.0,
-      reviewText: "CAB 및 프라임급 원육 대량 소비, 월 단위 정기 계약",
-    },
-    wantedMeat: ["알목심 (척아이롤)", "채끝등심 (냉장)", "살치 (프라임 냉장)"],
-    wantedSeafood: ["생연어 슈페리어", "바닷가재"],
-    location: "서울 강남구 압구정로",
-    monthlyMeatKg: "월 약 750kg",
-    targetPriceHighlight: "프라임 알목심 25,900원 / 채끝 28,500원",
-  },
-  {
-    name: "연남 그릴 비스트로",
-    category: "캐주얼 브런치 & 파스타",
-    tagline: "홍대·연남 핫플레이스 다이닝",
-    appeal: {
-      representativeImg: "https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?w=600&auto=format&fit=crop&q=80",
-      reviewCount: 22,
-      rating: 4.8,
-      reviewText: "소포장 세절육 및 진공팩 선호, 주 2회 입고",
-    },
-    wantedMeat: ["차돌박이 (미국산)", "알목심 (초이스)", "우삼겹"],
-    wantedSeafood: ["칵테일 새우", "홍합"],
-    location: "서울 마포구 동교로",
-    monthlyMeatKg: "월 약 350kg",
-    targetPriceHighlight: "차돌박이 20,000원 이하",
+    targetPriceHighlight: "견적 접수중 · 살치/채끝/안심 역제안 모집",
+    isReceivingQuotes: true,
+    quoteAcceptPeriod: "7일 이내 마감",
   },
 ];
 
 const SEOUL_DISTRICTS = [
+  "전체",
   "종로구",
   "성동구",
   "강남구",
@@ -200,18 +99,114 @@ const BUSINESS_TYPE_FILTERS = [
 ];
 
 export function SupplierHomeDashboard() {
+  const supabase = useMemo(() => createClient(), []);
+  const { currentUser } = useRole();
+  const [stores, setStores] = useState<StoreItem[]>(DEFAULT_STORES);
   const [searchTab, setSearchTab] = useState<"region" | "item" | "business">("region");
-  const [selectedDistrict, setSelectedDistrict] = useState("종로구");
+  const [selectedDistrict, setSelectedDistrict] = useState("전체");
   const [selectedMeatCut, setSelectedMeatCut] = useState("전체 품목");
   const [selectedBusiness, setSelectedBusiness] = useState("전체 업태");
   const [searchKeyword, setSearchKeyword] = useState("");
   const [selectedStore, setSelectedStore] = useState<StoreItem | null>(null);
   const [pitchModalStore, setPitchModalStore] = useState<StoreItem | null>(null);
-  const [pitchSubmitted, setPitchSubmitted] = useState(false);
+  const [pitchPrices, setPitchPrices] = useState<Record<number, number>>({});
+  const [pitchSubmitting, setPitchSubmitting] = useState(false);
+
+  // 실제 Supabase OPEN 구매요청서(PR) + 로컬 통합 PR 실시간 불러오기
+  useEffect(() => {
+    const loadLiveBuyerPrs = async () => {
+      const liveList: StoreItem[] = [];
+      const seenNames = new Set<string>();
+
+      try {
+        const { data } = await supabase
+          .from("rfqs")
+          .select("*, profiles(company_name, address), rfq_items(monthly_qty, brand, grade, standard_items(item_name, base_unit))")
+          .eq("status", "OPEN")
+          .order("created_at", { ascending: false });
+
+        for (const r of (data || []) as any[]) {
+          const name = r.profiles?.company_name || r.title?.split("의 구매요청서")[0] || "구매자 매장";
+          const deadlineMs = new Date(r.deadline).getTime();
+          const daysLeft = Math.ceil((deadlineMs - Date.now()) / (1000 * 60 * 60 * 24));
+          const isReceiving = Number.isNaN(daysLeft) ? true : daysLeft >= 0;
+          const totalKg = (r.rfq_items || []).reduce((acc: number, it: any) => acc + (Number(it.monthly_qty) || 0), 0);
+          const wanted = (r.rfq_items || []).map(
+            (it: any) => `${it.standard_items?.item_name || "식자재"} (${it.monthly_qty}${it.standard_items?.base_unit || "kg"})`
+          );
+
+          seenNames.add(name);
+          liveList.push({
+            rfqId: r.id,
+            name,
+            category: r.payment_terms || "외식 사업장",
+            tagline: r.title || "구매요청서(PR) 접수중",
+            appeal: {
+              representativeImg: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80",
+              reviewCount: 48,
+              rating: 5.0,
+              reviewText: `${r.min_valid_period || "단가 유효기간 협의"} · ${r.quote_accept_period || "견적 접수중"}`,
+            },
+            wantedMeat: wanted.length > 0 ? wanted : ["살치살", "차돌박이", "채끝등심"],
+            wantedSeafood: [],
+            location: r.region || r.profiles?.address || "서울특별시 종로구",
+            monthlyMeatKg: totalKg > 0 ? `월 약 ${totalKg.toLocaleString()}kg` : "월 정기 발주",
+            targetPriceHighlight: isReceiving
+              ? `🟢 견적 접수중 (${daysLeft > 0 ? `D-${daysLeft}` : "오늘 마감"})`
+              : "마감된 공고",
+            deadline: r.deadline,
+            quoteAcceptPeriod: r.quote_accept_period,
+            isReceivingQuotes: isReceiving,
+          });
+        }
+      } catch {
+        // Supabase 실패 시 로컬 통합 스토어 사용
+      }
+
+      for (const lr of getUnifiedRfqs()) {
+        const name = lr.profiles.company_name;
+        if (seenNames.has(name)) continue;
+        seenNames.add(name);
+        const daysLeft = Math.ceil((new Date(lr.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+        const isReceiving = daysLeft >= 0;
+        const totalKg = lr.rfq_items.reduce((acc, it) => acc + (it.monthly_qty || 0), 0);
+        liveList.push({
+          rfqId: lr.id,
+          name,
+          category: lr.payment_terms || "외식 사업장",
+          tagline: lr.title,
+          appeal: {
+            representativeImg: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80",
+            reviewCount: 48,
+            rating: 5.0,
+            reviewText: `${lr.min_valid_period || "단가 유지"} · ${lr.quote_accept_period || "견적 접수중"}`,
+          },
+          wantedMeat: lr.rfq_items.map((it) => `${it.standard_items.item_name} (${it.monthly_qty}${it.standard_items.base_unit})`),
+          wantedSeafood: [],
+          location: lr.region,
+          monthlyMeatKg: `월 약 ${totalKg.toLocaleString()}kg`,
+          targetPriceHighlight: isReceiving
+            ? `🟢 견적 접수중 (${daysLeft > 0 ? `D-${daysLeft}` : "오늘 마감"})`
+            : "마감된 공고",
+          deadline: lr.deadline,
+          quoteAcceptPeriod: lr.quote_accept_period,
+          isReceivingQuotes: isReceiving,
+        });
+      }
+
+      if (liveList.length > 0) {
+        setStores(liveList);
+      } else {
+        setStores(DEFAULT_STORES);
+      }
+    };
+
+    void loadLiveBuyerPrs();
+  }, [supabase]);
 
   // 동적 필터링 로직 (권역별 / 품목별 / 업태별 탭 및 검색어 완벽 연동)
   const filteredStores = React.useMemo(() => {
-    return STORES.filter((store) => {
+    return stores.filter((store) => {
       // 1. 검색어 텍스트 필터
       if (searchKeyword.trim()) {
         const kw = searchKeyword.trim().toLowerCase();
@@ -226,6 +221,7 @@ export function SupplierHomeDashboard() {
 
       // 2. 탭별 세부 필터링
       if (searchTab === "region") {
+        if (selectedDistrict === "전체") return true;
         return store.location.includes(selectedDistrict);
       } else if (searchTab === "item") {
         if (selectedMeatCut === "전체 품목") return true;
@@ -254,10 +250,10 @@ export function SupplierHomeDashboard() {
 
       return true;
     });
-  }, [searchTab, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
+  }, [stores, searchTab, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
 
   const resetFilters = () => {
-    setSelectedDistrict("종로구");
+    setSelectedDistrict("전체");
     setSelectedMeatCut("전체 품목");
     setSelectedBusiness("전체 업태");
     setSearchKeyword("");
@@ -458,7 +454,7 @@ export function SupplierHomeDashboard() {
               <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                 실시간 {filteredStores.length}개 매장 매칭됨
               </span>
-              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedDistrict !== "종로구") && (
+              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedDistrict !== "전체") && (
                 <button
                   onClick={resetFilters}
                   className="text-xs text-slate-500 hover:text-slate-800 font-bold underline"
@@ -497,11 +493,16 @@ export function SupplierHomeDashboard() {
               >
                 {/* 카드 상단: 매장 기본 타이틀 */}
                 <div className="p-4 border-b border-slate-100 bg-slate-50/50">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-black text-slate-900 text-base">{store.name}</h3>
-                    {idx === 0 && (
-                      <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded-md">
-                        우선 추천
+                  <div className="flex items-center justify-between gap-1.5">
+                    <h3 className="font-black text-slate-900 text-base truncate">{store.name}</h3>
+                    {store.isReceivingQuotes ? (
+                      <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-black rounded-md shrink-0 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-200 animate-pulse" />
+                        견적 접수중
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 bg-slate-200 text-slate-600 text-[10px] font-bold rounded-md shrink-0">
+                        마감
                       </span>
                     )}
                   </div>
@@ -564,16 +565,28 @@ export function SupplierHomeDashboard() {
                 <div className="p-3 border-t border-slate-100 bg-white flex flex-col gap-1.5">
                   <button
                     onClick={() => setSelectedStore(store)}
-                    className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition"
+                    className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 text-slate-500" /> 상세 정보 열람
                   </button>
-                  <button
-                    onClick={() => setPitchModalStore(store)}
-                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition"
-                  >
-                    <Send className="w-3.5 h-3.5" /> 견적 찌르기 (역제안)
-                  </button>
+                  {store.rfqId ? (
+                    <Link
+                      href={`/supplier/rfqs/demo/bid?id=${encodeURIComponent(store.rfqId)}`}
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition"
+                    >
+                      <Send className="w-3.5 h-3.5" /> 견적 입찰하기
+                    </Link>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setPitchPrices({});
+                        setPitchModalStore(store);
+                      }}
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" /> 견적 찌르기 (역제안)
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -593,13 +606,12 @@ export function SupplierHomeDashboard() {
               </p>
             </div>
             <span className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
-              실시간 5개 매장 입점
+              실시간 {filteredStores.filter((s) => s.wantedSeafood.length > 0).length}개 매장 입점
             </span>
           </div>
 
-          {/* 5개 카드 가로 그리드 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            {STORES.map((store) => (
+            {filteredStores.filter((s) => s.wantedSeafood.length > 0).map((store) => (
               <div
                 key={`seafood-${store.name}`}
                 className="bg-white rounded-2xl border border-slate-200 hover:border-slate-300 transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-2xs"

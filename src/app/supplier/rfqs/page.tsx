@@ -214,7 +214,7 @@ function SupplierRfqsContent() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <span className="text-xs font-bold text-zinc-200 flex items-center space-x-1.5">
               <Building2 className="w-4 h-4 text-emerald-400" />
-              <span>데모 유통업체 계정 전환 (3곳 중 선택)</span>
+              <span>공급업체 계정 선택 ({SUPPLIER_DEMO_USERS.length}곳)</span>
             </span>
             <span className="text-[11px] text-zinc-400">
               업체별 배송 권역 및 보유 단가표에 따라 매칭 공고가 달라집니다.
@@ -410,8 +410,9 @@ function SupplierRfqsContent() {
                       >
                         {dday.label}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        OPEN
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>{dday.label === "마감 경과" ? "접수 마감" : "견적 접수중"}</span>
                       </span>
                       {myBid && (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-950/60 text-indigo-300 border border-indigo-700/50 inline-flex items-center space-x-1">
