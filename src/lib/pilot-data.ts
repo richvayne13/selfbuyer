@@ -243,8 +243,11 @@ function unwrapSingle<T>(value: T | T[] | null | undefined): T | null {
 export async function fetchPilotLiveSnapshot(): Promise<PilotDataset> {
   const startedAt = performance.now();
 
-  // async-cheap-condition-before-await: skip network call if anon key is missing/dummy
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  // async-cheap-condition-before-await: skip network call if anon key is dummy
+  const anonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    "sb_publishable_mfpjCOxpZWM0AqELLd1cWA_1qJ95I7x";
   if (!anonKey || anonKey.includes("dummy")) {
     return {
       ...DEFAULT_PILOT_DATASET,
