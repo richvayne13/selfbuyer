@@ -86,22 +86,42 @@ const DEFAULT_STORES: StoreItem[] = [
   },
 ];
 
-const REGION_PROVINCES = ["전체", "서울특별시", "경기도", "인천광역시"] as const;
-type RegionProvince = (typeof REGION_PROVINCES)[number];
+const REGION_PROVINCES = [
+  "전체",
+  ...Object.keys(SIGNUP_REGION_DISTRICTS),
+] as const;
+type RegionProvince = string;
+
+const PROVINCE_ALIASES: Record<string, string[]> = {
+  서울특별시: ["서울특별시", "서울시", "서울"],
+  경기도: ["경기도", "경기"],
+  인천광역시: ["인천광역시", "인천시", "인천"],
+  부산광역시: ["부산광역시", "부산시", "부산"],
+  대구광역시: ["대구광역시", "대구시", "대구"],
+  대전광역시: ["대전광역시", "대전시", "대전"],
+  광주광역시: ["광주광역시", "광주시", "광주"],
+  울산광역시: ["울산광역시", "울산시", "울산"],
+  세종특별자치시: ["세종특별자치시", "세종시", "세종"],
+  강원특별자치도: ["강원특별자치도", "강원도", "강원"],
+  충청북도: ["충청북도", "충북"],
+  충청남도: ["충청남도", "충남"],
+  전북특별자치도: ["전북특별자치도", "전라북도", "전북"],
+  전라남도: ["전라남도", "전남"],
+  경상북도: ["경상북도", "경북"],
+  경상남도: ["경상남도", "경남"],
+  제주특별자치도: ["제주특별자치도", "제주도", "제주"],
+};
 
 function matchesProvince(location: string, province: RegionProvince): boolean {
   if (province === "전체") return true;
-  if (province === "서울특별시") return location.includes("서울");
-  if (province === "경기도") return location.includes("경기");
-  if (province === "인천광역시") return location.includes("인천");
-  return true;
+  const aliases = PROVINCE_ALIASES[province] || [province];
+  return aliases.some((alias) => location.includes(alias));
 }
 
 function matchesDistrict(location: string, province: RegionProvince, district: string): boolean {
   if (province === "전체") return true;
   if (!matchesProvince(location, province)) return false;
-  if (district === "전체") return true;
-  // "성남시 분당구"처럼 시+구 형태면 구 이름 또는 전체 문자열로 매칭
+  if (district === "전체" || district.includes("전체")) return true;
   if (location.includes(district)) return true;
   const parts = district.split(" ").filter(Boolean);
   if (parts.length === 2) {
@@ -121,14 +141,23 @@ const MEAT_CUT_FILTERS = [
   "양지 / 사태",
 ];
 
-const BUSINESS_TYPE_FILTERS = [
-  "전체 업태",
-  "다이닝 & 와인바",
-  "스테이크하우스",
-  "브런치",
-  "비스트로",
-  "전통 한식 노포",
-];
+const BUSINESS_GROUP_TREE: Record<string, string[]> = {
+  한식: ["고깃집 · 구이", "국밥 · 전통 노포", "한정식 · 백반", "분식 · 주점"],
+  중식: ["중식당 · 요리", "마라탕 · 훠궈", "양꼬치 · 딤섬"],
+  일식: ["이자카야", "오마카세 · 초밥", "라멘 · 돈카츠 · 야키니쿠"],
+  양식: ["스테이크하우스", "다이닝 & 와인바", "파스타 · 비스트로", "브런치 · 펍"],
+  기타: ["카페 · 베이커리", "호프 · 치킨", "단체급식 · 케이터링"],
+};
+
+const BUSINESS_GROUPS = ["전체 업태", ...Object.keys(BUSINESS_GROUP_TREE)];
+
+const BUSINESS_GROUP_KEYWORDS: Record<string, string[]> = {
+  한식: ["한식", "고기", "국밥", "노포", "곰탕", "백반", "갈비", "삼겹"],
+  중식: ["중식", "중화", "마라", "훠궈", "양꼬치", "딤섬", "짜장", "짬뽕"],
+  일식: ["일식", "이자카야", "오마카세", "초밥", "스시", "라멘", "돈카츠", "야키니쿠"],
+  양식: ["양식", "스테이크", "다이닝", "와인바", "파스타", "비스트로", "브런치", "유러피안", "그릴", "펍"],
+  기타: ["카페", "베이커리", "호프", "치킨", "급식", "케이터링"],
+};
 
 export function SupplierHomeDashboard() {
   const supabase = useMemo(() => createClient(), []);
@@ -138,7 +167,8 @@ export function SupplierHomeDashboard() {
   const [selectedProvince, setSelectedProvince] = useState<RegionProvince>("전체");
   const [selectedDistrict, setSelectedDistrict] = useState("전체");
   const [selectedMeatCut, setSelectedMeatCut] = useState("전체 품목");
-  const [selectedBusiness, setSelectedBusiness] = useState("전체 업태");
+  const [selectedBusinessGroup, setSelectedBusinessGroup] = useState("전체 업태");
+  const [selectedBusiness, setSelectedBusiness] = useState("전체");
   const [searchKeyword, setSearchKeyword] = useState("");
   const [meatPage, setMeatPage] = useState(0);
   const CARDS_PER_PAGE = 5;
@@ -327,34 +357,29 @@ export function SupplierHomeDashboard() {
           m.toLowerCase().includes(selectedMeatCut.replace("살", "").replace("등심", "").trim().toLowerCase())
         );
       } else if (searchTab === "business") {
-        if (selectedBusiness === "전체 업태") return true;
-        if (selectedBusiness === "다이닝 & 와인바") {
-          return store.category.includes("다이닝") || store.category.includes("와인바") || store.tagline.includes("와인바");
+        if (selectedBusinessGroup === "전체 업태") return true;
+        const hay = `${store.category} ${store.tagline}`.toLowerCase();
+        if (selectedBusiness === "전체") {
+          const kws = BUSINESS_GROUP_KEYWORDS[selectedBusinessGroup] || [selectedBusinessGroup];
+          return kws.some((k) => hay.includes(k.toLowerCase()));
         }
-        if (selectedBusiness === "스테이크하우스") {
-          return store.category.includes("스테이크") || store.tagline.includes("스테이크");
-        }
-        if (selectedBusiness === "브런치") {
-          return store.category.includes("브런치");
-        }
-        if (selectedBusiness === "비스트로") {
-          return store.category.includes("비스트로");
-        }
-        if (selectedBusiness === "전통 한식 노포") {
-          return store.category.includes("노포") || store.category.includes("곰탕");
-        }
-        return store.category.includes(selectedBusiness);
+        const subTokens = selectedBusiness
+          .split(/[·&/\s]+/)
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 2);
+        return subTokens.some((t) => hay.includes(t.toLowerCase()));
       }
 
       return true;
     });
-  }, [stores, searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
+  }, [stores, searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusinessGroup, selectedBusiness, searchKeyword]);
 
   const resetFilters = () => {
     setSelectedProvince("전체");
     setSelectedDistrict("전체");
     setSelectedMeatCut("전체 품목");
-    setSelectedBusiness("전체 업태");
+    setSelectedBusinessGroup("전체 업태");
+    setSelectedBusiness("전체");
     setSearchKeyword("");
     setMeatPage(0);
   };
@@ -362,7 +387,7 @@ export function SupplierHomeDashboard() {
   // 필터 변경 시 첫 페이지로 초기화
   useEffect(() => {
     setMeatPage(0);
-  }, [searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
+  }, [searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusinessGroup, selectedBusiness, searchKeyword]);
 
   const totalMeatPages = Math.max(1, Math.ceil(filteredStores.length / CARDS_PER_PAGE));
   const safeMeatPage = Math.min(meatPage, totalMeatPages - 1);
@@ -621,25 +646,67 @@ export function SupplierHomeDashboard() {
             </div>
           )}
 
-          {/* 3) 업태별 탭 선택 시 (매장 컨셉별 사장님 찾기) */}
+          {/* 3) 업태별 탭 선택 시 (1단계: 한식·중식·일식·양식·기타 -> 2단계 세부 업태) */}
           {searchTab === "business" && (
-            <div className="flex flex-wrap items-center gap-2 text-xs animate-in fade-in duration-150">
-              <span className="font-bold text-slate-700 mr-2 flex items-center gap-1">
-                🍽️ 식당 업태/컨셉:
-              </span>
-              {BUSINESS_TYPE_FILTERS.map((bType) => (
-                <button
-                  key={bType}
-                  onClick={() => setSelectedBusiness(bType)}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                    selectedBusiness === bType
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200"
-                  }`}
-                >
-                  {bType}
-                </button>
-              ))}
+            <div className="space-y-3 text-xs animate-in fade-in duration-150">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-700 mr-1 flex items-center gap-1 shrink-0">
+                  🍽️ 식당 업태 대분류:
+                </span>
+                {BUSINESS_GROUPS.map((group) => {
+                  const active = selectedBusinessGroup === group;
+                  return (
+                    <button
+                      key={group}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBusinessGroup(group);
+                        setSelectedBusiness("전체");
+                      }}
+                      className={`px-3.5 py-2 rounded-xl font-black transition cursor-pointer border ${
+                        active
+                          ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-200"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:bg-blue-50/50"
+                      }`}
+                    >
+                      {group}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedBusinessGroup !== "전체 업태" && (
+                <div className="p-3 rounded-xl bg-blue-50/40 border border-blue-200 flex flex-wrap items-center gap-1.5 animate-in fade-in duration-150">
+                  <span className="text-[11px] font-extrabold text-blue-900 mr-1">
+                    {selectedBusinessGroup} 세부 업태:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBusiness("전체")}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      selectedBusiness === "전체"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "bg-white text-blue-800 border border-blue-200 hover:bg-blue-100"
+                    }`}
+                  >
+                    {selectedBusinessGroup} 전체
+                  </button>
+                  {(BUSINESS_GROUP_TREE[selectedBusinessGroup] || []).map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setSelectedBusiness(sub)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        selectedBusiness === sub
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:border-blue-400"
+                      }`}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -654,7 +721,14 @@ export function SupplierHomeDashboard() {
               <p className="text-xs text-slate-500 mt-0.5">
                 {searchTab === "region" && `현재 고기 납품 업체를 적극적으로 찾고 있는 ${activeRegionLabel} 매장들입니다.`}
                 {searchTab === "item" && `현재 [${selectedMeatCut}] 공급 업체를 우선적으로 찾고 있는 매장들입니다.`}
-                {searchTab === "business" && `[${selectedBusiness}] 업태에 맞춰 전문 육류 소싱을 원하는 매장들입니다.`}
+                {searchTab === "business" &&
+                  `[${
+                    selectedBusinessGroup === "전체 업태"
+                      ? "전체 업태"
+                      : selectedBusiness === "전체"
+                      ? `${selectedBusinessGroup} 전체`
+                      : `${selectedBusinessGroup} · ${selectedBusiness}`
+                  }] 업태에 맞춰 전문 육류 소싱을 원하는 매장들입니다.`}
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -685,7 +759,7 @@ export function SupplierHomeDashboard() {
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedProvince !== "전체" || selectedDistrict !== "전체") && (
+              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusinessGroup !== "전체 업태" || selectedProvince !== "전체" || selectedDistrict !== "전체") && (
                 <button
                   onClick={resetFilters}
                   className="text-xs text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"

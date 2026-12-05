@@ -837,8 +837,18 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="6자 이상 입력"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
+                      className={`w-full px-3.5 py-3 rounded-xl border focus:outline-none text-sm transition ${
+                        password.length > 0 && password.length < 6
+                          ? "border-amber-400 focus:border-amber-500"
+                          : "border-slate-200 focus:border-blue-500"
+                      }`}
                     />
+                    {password.length > 0 && password.length < 6 && (
+                      <p className="mt-1.5 text-[11px] font-bold text-amber-600 flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>비밀번호는 6자 이상 입력해 주세요.</span>
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1.5">
@@ -850,8 +860,26 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                       value={passwordConfirm}
                       onChange={(e) => setPasswordConfirm(e.target.value)}
                       placeholder="비밀번호 재입력"
-                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 text-sm"
+                      className={`w-full px-3.5 py-3 rounded-xl border focus:outline-none text-sm transition ${
+                        passwordConfirm.length > 0 && password !== passwordConfirm
+                          ? "border-rose-500 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-600"
+                          : passwordConfirm.length > 0 && password === passwordConfirm && password.length >= 6
+                          ? "border-emerald-500 bg-emerald-50/30 focus:border-emerald-600"
+                          : "border-slate-200 focus:border-blue-500"
+                      }`}
                     />
+                    {passwordConfirm.length > 0 && password !== passwordConfirm && (
+                      <p className="mt-1.5 text-[11px] font-extrabold text-rose-600 flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>비밀번호가 일치하지 않습니다. 동일하게 다시 입력해 주세요.</span>
+                      </p>
+                    )}
+                    {passwordConfirm.length > 0 && password === passwordConfirm && password.length >= 6 && (
+                      <p className="mt-1.5 text-[11px] font-extrabold text-emerald-600 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>비밀번호가 일치합니다.</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1024,7 +1052,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
 
                   <div>
                     <label className="block font-bold text-slate-700 mb-1.5">
-                      매장 소재 권역 <span className="text-[11px] font-normal text-slate-400">(서울·경기·인천 전체 구/군)</span>
+                      매장 소재 권역 <span className="text-[11px] font-normal text-slate-400">(전국 17개 시·도 전체 시/군/구)</span>
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <select
