@@ -124,10 +124,6 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                   <span>BUYER (외식업 사장님)</span>
                 </div>
 
-                <p className="text-xs sm:text-sm font-semibold text-gray-400 leading-relaxed">
-                  SELFBUYER의 페인 포인트와 이 불편함이 SELFBUYER에서 해소되는 느낌이 들도록
-                </p>
-
                 <h2 className="text-2xl sm:text-3xl xl:text-4xl font-black text-gray-950 leading-snug tracking-tight break-keep">
                   구매할 품목 정보만 기재하면<br className="hidden sm:inline" />
                   {" "}<span className="text-blue-600">여러 SUPPLIER</span>로부터 견적을 받고<br className="hidden sm:inline" />
@@ -193,10 +189,6 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                   <Truck className="w-4 h-4 text-emerald-400" />
                   <span>SUPPLIER (납품·유통업체)</span>
                 </div>
-
-                <p className="text-xs sm:text-sm font-semibold text-zinc-400 leading-relaxed">
-                  SUPPLIER의 페인 포인트와 이 불편함이 SELFBUYER에서 해소되는 느낌이 들도록
-                </p>
 
                 <h2 className="text-2xl sm:text-3xl xl:text-4xl font-black text-white leading-snug tracking-tight break-keep">
                   권역별, 업태별 사장님을 한 눈에 확인하고,<br className="hidden sm:inline" />
