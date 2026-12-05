@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
+import heroIllustration from "@/assets/selfbuyer-hero-illustration.jpg";
 import {
   ArrowRight,
   Sparkles,
@@ -26,8 +27,8 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
       {/* =========================================================================
           SECTION 1. 첫 화면 대형 배너: "매장내 관리부터 매장외 관리까지 사장님의 구매 업무를 덜어드릴게요"
          ========================================================================= */}
-      <section id="banner" className="w-full bg-[#fcfcfc] py-20 sm:py-28 lg:py-36 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/40 via-indigo-50/30 to-emerald-100/40 blur-3xl pointer-events-none rounded-full" />
+      <section id="banner" className="w-full bg-white pt-16 sm:pt-24 pb-12 sm:pb-20 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/35 via-indigo-50/25 to-emerald-100/35 blur-3xl pointer-events-none rounded-full" />
 
         <div className="max-w-5xl mx-auto text-center space-y-8 relative z-10">
           <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white border border-gray-200/80 shadow-xs text-xs sm:text-sm font-bold text-gray-700">
@@ -89,6 +90,16 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
               <Sparkles className="w-5 h-5 text-blue-600" />
               <span>시범 사이트에서 즉시 체험하기</span>
             </Link>
+          </div>
+
+          {/* 셀프바이어 프로젝트 컨셉 일러스트 (도매 물류 허브 ↔ 외식 매장 콜드체인 직거래 연결) */}
+          <div className="pt-8 sm:pt-12 max-w-4xl mx-auto">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={heroIllustration.src}
+              alt="셀프바이어: 도매 물류 허브와 외식 매장을 연결하는 콜드체인 직거래 및 견적 비교 생태계"
+              className="w-full h-auto mx-auto select-none pointer-events-none mix-blend-multiply"
+            />
           </div>
         </div>
       </section>
