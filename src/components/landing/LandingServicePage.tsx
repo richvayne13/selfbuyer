@@ -27,10 +27,10 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
       {/* =========================================================================
           SECTION 1. 첫 화면 대형 배너: "매장내 관리부터 매장외 관리까지 사장님의 구매 업무를 덜어드릴게요"
          ========================================================================= */}
-      <section id="banner" className="w-full bg-white pt-4 sm:pt-6 pb-10 sm:pb-14 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
+      <section id="banner" className="w-full bg-white pt-16 sm:pt-24 pb-12 sm:pb-20 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/35 via-indigo-50/25 to-emerald-100/35 blur-3xl pointer-events-none rounded-full" />
 
-        <div className="max-w-5xl mx-auto text-center space-y-5 relative z-10">
+        <div className="max-w-5xl mx-auto text-center space-y-8 relative z-10">
           <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white border border-gray-200/80 shadow-xs text-xs sm:text-sm font-bold text-gray-700">
             <Sparkles className="w-4 h-4 text-blue-600" />
             <span>셀프바이어의 약속</span>
@@ -53,7 +53,7 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             {" "}품목만 등록하면 셀프바이어가 가장 투명하고 합리적인 직거래를 연결합니다.
           </p>
 
-          <div className="pt-3 sm:pt-4 flex flex-wrap items-center justify-center gap-4">
+          <div className="pt-6 sm:pt-8 flex flex-wrap items-center justify-center gap-4">
             {isBuyerLocked ? (
               <button
                 type="button"
@@ -93,7 +93,7 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
           </div>
 
           {/* 셀프바이어 프로젝트 컨셉 일러스트 (도매 물류 허브 ↔ 외식 매장 콜드체인 직거래 연결) */}
-          <div className="pt-4 sm:pt-6 max-w-4xl mx-auto">
+          <div className="pt-8 sm:pt-12 max-w-4xl mx-auto">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={heroIllustration.src}
