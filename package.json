@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "kakao:server": "node scripts/kakao-notify-server.mjs",
-    "support:server": "node scripts/support-alert-server.mjs"
+    "support:server": "node scripts/support-alert-server.mjs",
+    "naver:server": "node scripts/naver-proxy-server.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.1",

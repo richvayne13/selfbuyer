@@ -169,6 +169,57 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdAccount, setCreatedAccount] = useState<UserAccount | null>(null);
+  const [naverSearching, setNaverSearching] = useState(false);
+  const [naverSearchMsg, setNaverSearchMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleNaverPlaceLookup = async () => {
+    const query = restaurantName.trim();
+    if (!query) {
+      setNaverSearchMsg({ ok: false, text: "먼저 상단에서 매장 상호명을 입력해 주세요." });
+      return;
+    }
+    setNaverSearching(true);
+    setNaverSearchMsg(null);
+    try {
+      const proxyBase =
+        process.env.NEXT_PUBLIC_NAVER_PROXY_URL || "http://localhost:4102";
+      const res = await fetch(
+        `${proxyBase}/api/naver/local-search?query=${encodeURIComponent(query)}`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setNaverSearchMsg({
+          ok: false,
+          text: data.error || "네이버 플레이스 조회에 실패했습니다.",
+        });
+        return;
+      }
+      const first = data.items?.[0];
+      if (!first) {
+        setNaverSearchMsg({
+          ok: false,
+          text: `"${query}"로 검색된 네이버 플레이스 매장이 없습니다.`,
+        });
+        return;
+      }
+      const cleanTitle = String(first.title || "").replace(/<[^>]+>/g, "");
+      const roadAddr = first.roadAddress || first.address || "";
+      if (roadAddr && !baseAddress) setBaseAddress(roadAddr);
+      if (first.link) setNaverPlaceUrl(first.link);
+      setNaverLinked(true);
+      setNaverSearchMsg({
+        ok: true,
+        text: `네이버 플레이스 조회 완료: ${cleanTitle}${roadAddr ? ` (${roadAddr})` : ""}`,
+      });
+    } catch {
+      setNaverSearchMsg({
+        ok: false,
+        text: "로컬 네이버 API 중계 서버(npm run naver:server · 포트 4102)가 실행 중이 아니거나 연결할 수 없습니다.",
+      });
+    } finally {
+      setNaverSearching(false);
+    }
+  };
 
   // 실시간 영업 연차 계산
   const operatingYears = useMemo(() => calculateOperatingYears(openingDate), [openingDate]);
@@ -1268,7 +1319,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                   </div>
 
                   <div className="space-y-2.5 text-xs">
-                    <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl bg-slate-100/80 border border-dashed border-slate-300">
+                    <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl bg-emerald-50/40 border border-emerald-200">
                       <input
                         type="url"
                         value={naverPlaceUrl}
@@ -1276,18 +1327,30 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
                           setNaverPlaceUrl(e.target.value);
                           setNaverLinked(false);
                         }}
-                        placeholder="네이버 플레이스 매장 링크 (예: https://map.naver.com/p/entry/place/...)"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-red-500"
+                        placeholder="네이버 플레이스 매장 링크 (상호명 입력 후 자동조회 클릭)"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-emerald-500"
                       />
                       <button
                         type="button"
-                        disabled
-                        title="네이버 플레이스 실시간 크롤링/API 연동 후 활성화됩니다"
-                        className="px-4 py-2.5 rounded-xl bg-slate-200/90 text-slate-400 border border-dashed border-slate-300 font-bold text-xs whitespace-nowrap opacity-70 cursor-not-allowed"
+                        disabled={naverSearching}
+                        onClick={() => void handleNaverPlaceLookup()}
+                        className="px-4 py-2.5 rounded-xl bg-[#03C75A] hover:brightness-95 text-white font-black text-xs whitespace-nowrap transition cursor-pointer disabled:opacity-50 shadow-xs"
                       >
-                        N 플레이스 자동조회 (미사용)
+                        {naverSearching ? "네이버 조회 중..." : "N 플레이스 자동조회"}
                       </button>
                     </div>
+                    {naverSearchMsg && (
+                      <div
+                        className={`p-2.5 rounded-xl text-[11px] font-bold border ${
+                          naverSearchMsg.ok
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : "bg-amber-50 border-amber-200 text-amber-800"
+                        }`}
+                      >
+                        {naverSearchMsg.ok ? "✓ " : "⚠ "}
+                        {naverSearchMsg.text}
+                      </div>
+                    )}
 
                     {/* 시연/테스트용 빠른 리뷰 연동 시뮬레이터 + 직접 수치 확인 */}
                     <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-100">

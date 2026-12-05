@@ -15,6 +15,8 @@ import {
   Eye,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Building2,
   Sparkles,
   Phone,
@@ -138,6 +140,8 @@ export function SupplierHomeDashboard() {
   const [selectedMeatCut, setSelectedMeatCut] = useState("전체 품목");
   const [selectedBusiness, setSelectedBusiness] = useState("전체 업태");
   const [searchKeyword, setSearchKeyword] = useState("");
+  const [meatPage, setMeatPage] = useState(0);
+  const CARDS_PER_PAGE = 5;
   const [selectedStore, setSelectedStore] = useState<StoreItem | null>(null);
   const [pitchModalStore, setPitchModalStore] = useState<StoreItem | null>(null);
   const [pitchPrices, setPitchPrices] = useState<Record<number, number>>({});
@@ -352,7 +356,20 @@ export function SupplierHomeDashboard() {
     setSelectedMeatCut("전체 품목");
     setSelectedBusiness("전체 업태");
     setSearchKeyword("");
+    setMeatPage(0);
   };
+
+  // 필터 변경 시 첫 페이지로 초기화
+  useEffect(() => {
+    setMeatPage(0);
+  }, [searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
+
+  const totalMeatPages = Math.max(1, Math.ceil(filteredStores.length / CARDS_PER_PAGE));
+  const safeMeatPage = Math.min(meatPage, totalMeatPages - 1);
+  const pagedMeatStores = filteredStores.slice(
+    safeMeatPage * CARDS_PER_PAGE,
+    safeMeatPage * CARDS_PER_PAGE + CARDS_PER_PAGE
+  );
 
   const activeRegionLabel =
     selectedProvince === "전체"
@@ -363,13 +380,14 @@ export function SupplierHomeDashboard() {
 
   return (
     <div className="min-h-screen bg-[#fafbfc] text-slate-900 pb-20">
-      {/* 1. 상단 브랜딩 & 슬로건 바 (중앙 정렬) */}
+      {/* 1. 상단 브랜딩 & 슬로건 바 (자연스러운 한 줄 배치) */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col items-center justify-center text-center">
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 font-sans">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 text-center">
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 font-sans">
             selfbuyer
           </h1>
-          <p className="text-sm sm:text-base font-bold text-slate-600 mt-1.5">
+          <span className="text-slate-300 font-light hidden sm:inline">|</span>
+          <p className="text-sm sm:text-base font-bold text-slate-600">
             거래처 발굴부터, 견적 비교까지
           </p>
         </div>
@@ -639,14 +657,38 @@ export function SupplierHomeDashboard() {
                 {searchTab === "business" && `[${selectedBusiness}] 업태에 맞춰 전문 육류 소싱을 원하는 매장들입니다.`}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                 실시간 {filteredStores.length}개 매장 매칭됨
               </span>
+              {/* 양쪽 화살표 5개씩 페이지네이션 컨트롤 */}
+              <div className="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1 shadow-2xs">
+                <button
+                  type="button"
+                  disabled={safeMeatPage <= 0}
+                  onClick={() => setMeatPage((p) => Math.max(0, p - 1))}
+                  aria-label="이전 5개 매장 보기"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-xs font-black font-mono tabular-nums text-slate-700">
+                  {safeMeatPage + 1} / {totalMeatPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeMeatPage >= totalMeatPages - 1}
+                  onClick={() => setMeatPage((p) => Math.min(totalMeatPages - 1, p + 1))}
+                  aria-label="다음 5개 매장 보기"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
               {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedProvince !== "전체" || selectedDistrict !== "전체") && (
                 <button
                   onClick={resetFilters}
-                  className="text-xs text-slate-500 hover:text-slate-800 font-bold underline"
+                  className="text-xs text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
                 >
                   필터 초기화
                 </button>
@@ -654,7 +696,7 @@ export function SupplierHomeDashboard() {
             </div>
           </div>
 
-          {/* 카드 가로 그리드 (동적 필터링 반영) */}
+          {/* 카드 가로 그리드 (양쪽 화살표로 5개씩 페이지네이션) */}
           {filteredStores.length === 0 ? (
             <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 space-y-3">
               <div className="text-3xl">🔎</div>
@@ -670,8 +712,18 @@ export function SupplierHomeDashboard() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              {filteredStores.map((store) => (
+            <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safeMeatPage <= 0}
+                onClick={() => setMeatPage((p) => Math.max(0, p - 1))}
+                aria-label="이전 5개 매장"
+                className="hidden md:flex w-9 h-9 rounded-full bg-white border border-slate-200 shadow-sm hover:border-slate-400 hover:bg-slate-50 items-center justify-center text-slate-700 shrink-0 disabled:opacity-25 disabled:cursor-not-allowed transition cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                {pagedMeatStores.map((store) => (
               <div
                 key={store.name}
                 className={`bg-white rounded-2xl transition-all duration-200 flex flex-col justify-between overflow-hidden ${
@@ -805,8 +857,18 @@ export function SupplierHomeDashboard() {
                   )}
                 </div>
               </div>
-            ))}
-          </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={safeMeatPage >= totalMeatPages - 1}
+                onClick={() => setMeatPage((p) => Math.min(totalMeatPages - 1, p + 1))}
+                aria-label="다음 5개 매장"
+                className="hidden md:flex w-9 h-9 rounded-full bg-white border border-slate-200 shadow-sm hover:border-slate-400 hover:bg-slate-50 items-center justify-center text-slate-700 shrink-0 disabled:opacity-25 disabled:cursor-not-allowed transition cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
           )}
         </section>
 

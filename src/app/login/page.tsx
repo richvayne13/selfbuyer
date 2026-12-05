@@ -123,6 +123,23 @@ export default function LoginPage() {
     }
   };
 
+  const handleNaverOAuthLogin = () => {
+    const clientId =
+      process.env.NEXT_PUBLIC_NAVER_CLIENT_ID || "1rNl0FTZtD5SpWn6ra15";
+    const callbackUrl =
+      typeof window !== "undefined" && window.location.origin.includes("vercel.app")
+        ? `${window.location.origin}/api/auth/callback/naver`
+        : "https://selfbuyer-sbhk.vercel.app/api/auth/callback/naver";
+    const state = `sb_${Date.now()}`;
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("naver_oauth_state", state);
+      const authUrl = `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=${encodeURIComponent(
+        clientId
+      )}&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${encodeURIComponent(state)}`;
+      window.location.href = authUrl;
+    }
+  };
+
   const registeredUsers = typeof window !== "undefined" ? getRegisteredUsers() : [];
 
   return (
@@ -225,8 +242,8 @@ export default function LoginPage() {
 
           <button
             type="button"
-            onClick={() => setSocialModal("네이버")}
-            className="w-full py-3 rounded-xl bg-[#03C75A] hover:brightness-95 text-white font-bold text-xs flex items-center justify-center space-x-2 transition-all shadow-xs"
+            onClick={handleNaverOAuthLogin}
+            className="w-full py-3 rounded-xl bg-[#03C75A] hover:brightness-95 text-white font-bold text-xs flex items-center justify-center space-x-2 transition-all shadow-xs cursor-pointer"
           >
             <span className="font-black text-sm">N</span>
             <span>네이버로 시작하기</span>

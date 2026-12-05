@@ -84,6 +84,7 @@ export default function SupplierBidPage() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bidSubmittedSuccess, setBidSubmittedSuccess] = useState(false);
   const [kakaoSending, setKakaoSending] = useState(false);
@@ -319,8 +320,39 @@ export default function SupplierBidPage() {
     XLSX.writeFile(wb, `입찰견적서_${storeName}_${new Date().toISOString().split("T")[0]}.xlsx`);
   };
 
-  // 입찰 제출 (신규 입찰 시 마일리지 1,000원 차감 -> Supabase + 통합 스토어 + 알림톡)
+  // 입찰 버튼 클릭 시 사전 검증 후 재확인 팝업 표시
+  const handleRequestSubmitConfirm = () => {
+    setErrorMsg(null);
+    const handledRows = rows.filter((r) => r.handled);
+    if (handledRows.length === 0) {
+      setErrorMsg("최소 1개 이상의 품목을 체크하고 포장단위와 공급가를 입력해 주세요.");
+      return;
+    }
+
+    for (const row of handledRows) {
+      const w = Number(row.package_weight);
+      const p = Number(row.package_price);
+      if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(p) || p <= 0) {
+        setErrorMsg(
+          `"${row.item_name}" 품목의 포장단위(0보다 큰 숫자)와 포장공급가(원)를 입력해 주세요.`
+        );
+        return;
+      }
+    }
+
+    if (!hasEnoughMileage) {
+      setErrorMsg(
+        `보유 셀프캐시가 부족합니다. (필요: ${requiredMileage.toLocaleString()}원 / 보유: ${mileageBalance.toLocaleString()}원)`
+      );
+      return;
+    }
+
+    setShowConfirmModal(true);
+  };
+
+  // 입찰 제출 (신규 입찰 시 셀프캐시 1,000원 차감 -> Supabase + 통합 스토어 + 알림톡)
   const handleSubmitBid = async () => {
+    setShowConfirmModal(false);
     const handledRows = rows.filter((r) => r.handled);
     if (handledRows.length === 0) {
       setErrorMsg("최소 1개 이상의 품목을 체크하고 포장단위와 공급가를 입력해 주세요.");
@@ -928,7 +960,7 @@ export default function SupplierBidPage() {
                   </Link>
                   <button
                     type="button"
-                    onClick={handleSubmitBid}
+                    onClick={handleRequestSubmitConfirm}
                     disabled={submitting || summary.handledCount === 0 || !hasEnoughMileage}
                     className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition cursor-pointer"
                   >
@@ -947,6 +979,85 @@ export default function SupplierBidPage() {
               </div>
             </div>
           </>
+        )}
+
+        {/* 셀프캐시 1,000원 차감 입찰 최종 재확인 팝업 모달 */}
+        {showConfirmModal && rfq && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-[#1c2026] border border-zinc-700 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 shrink-0">
+                  <Coins className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-white">
+                    정말 입찰하시겠습니까?
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                    {existingBidId
+                      ? "기존 제출한 입찰 금액을 수정하여 구매자에게 다시 발송합니다."
+                      : `입찰서 발송 시 보유하신 셀프캐시 ${BID_MILEAGE_COST.toLocaleString()}원이 즉시 차감됩니다.`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#14171c] border border-zinc-800 p-4 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">발주 매장</span>
+                  <span className="font-extrabold text-white">
+                    {rfq.profiles?.company_name || "구매자 매장"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">취급 품목</span>
+                  <span className="font-bold text-zinc-200">
+                    {summary.handledCount} / {rows.length}종
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">월 예상 수주 총액</span>
+                  <span className="font-mono font-black text-emerald-400">
+                    {formatPrice(Math.round(summary.estimatedMonthlyTotal))}
+                  </span>
+                </div>
+                <div className="pt-2.5 mt-2 border-t border-zinc-800 flex items-center justify-between">
+                  <span className="text-amber-300 font-bold">차감 셀프캐시</span>
+                  <span className="font-mono font-black text-amber-300 text-sm">
+                    {existingBidId ? "0원 (수정 무료)" : `-${BID_MILEAGE_COST.toLocaleString()}원`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-400">잔액 변동</span>
+                  <span className="font-mono font-bold text-zinc-200">
+                    {mileageBalance.toLocaleString()}원 →{" "}
+                    <strong className="text-emerald-400">
+                      {(mileageBalance - requiredMileage).toLocaleString()}원
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmModal(false)}
+                  className="flex-1 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold transition cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleSubmitBid()}
+                  className="flex-[1.5] py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition cursor-pointer disabled:opacity-50"
+                >
+                  {existingBidId
+                    ? "네, 수정 견적 발송하기"
+                    : `네, ${BID_MILEAGE_COST.toLocaleString()}원 차감하고 입찰하기`}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

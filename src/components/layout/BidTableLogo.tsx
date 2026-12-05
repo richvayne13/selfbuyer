@@ -84,25 +84,24 @@ export function BidTableLogoIcon({ size = "md", className = "" }: { size?: "sm" 
 }
 
 export default function BidTableLogo({
-  size = "md",
   showText = true,
   className = "",
 }: BidTableLogoProps) {
   return (
     <Link
       href="/"
-      className={`inline-flex items-center space-x-2.5 group select-none transition-transform active:scale-95 ${className}`}
+      className={`inline-flex items-baseline gap-2.5 group select-none whitespace-nowrap transition-transform active:scale-95 ${className}`}
     >
-      <BidTableLogoIcon size={size} />
       {showText && (
-        <div className="flex flex-col leading-tight">
+        <>
           <span className="font-black tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors text-xl sm:text-2xl font-sans">
             selfbuyer
           </span>
-          <span className="text-[11px] sm:text-xs text-slate-500 font-bold tracking-tight">
+          <span className="hidden sm:inline text-slate-300 font-light">|</span>
+          <span className="hidden sm:inline text-xs sm:text-[13px] text-slate-500 font-bold tracking-tight">
             거래처 발굴부터, 견적 비교까지
           </span>
-        </div>
+        </>
       )}
     </Link>
   );
