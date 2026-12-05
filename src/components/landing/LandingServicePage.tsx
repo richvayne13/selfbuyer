@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
 import heroIllustration from "@/assets/selfbuyer-hero-illustration.jpg";
+import { ServiceOverviewCarousel } from "@/components/landing/ServiceOverviewCarousel";
 import {
   ArrowRight,
   Sparkles,
@@ -348,43 +349,8 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="p-8 rounded-2xl bg-gray-50 border border-gray-200/80 hover:border-blue-300 hover:shadow-md transition-all space-y-4">
-              <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
-                01
-              </div>
-              <h4 className="text-xl font-bold text-gray-900">
-                품목 및 사용량 간단 기재
-              </h4>
-              <p className="text-sm text-gray-600 leading-relaxed break-keep">
-                바쁜 사장님이 영업사원과 미팅할 필요 없이, 매장에서 정기적으로 쓰는 품목과 월 사용량만 입력하면 공고가 즉시 시작됩니다.
-              </p>
-            </div>
-
-            <div className="p-8 rounded-2xl bg-gray-50 border border-gray-200/80 hover:border-emerald-300 hover:shadow-md transition-all space-y-4">
-              <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
-                02
-              </div>
-              <h4 className="text-xl font-bold text-gray-900">
-                전문 공급사의 실시간 단가 제안
-              </h4>
-              <p className="text-sm text-gray-600 leading-relaxed break-keep">
-                권역별 납품 경쟁력을 갖춘 공급사가 영업·마케팅 비용 없이 가장 자신 있는 직거래 단가로 투명하게 역제안합니다.
-              </p>
-            </div>
-
-            <div className="p-8 rounded-2xl bg-gray-50 border border-gray-200/80 hover:border-indigo-300 hover:shadow-md transition-all space-y-4">
-              <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
-                03
-              </div>
-              <h4 className="text-xl font-bold text-gray-900">
-                원클릭 견적 비교 & 원가 절감
-              </h4>
-              <p className="text-sm text-gray-600 leading-relaxed break-keep">
-                도착한 여러 공급사의 견적표를 규격·원산지·단가별로 한눈에 비교하고, 매달 수십~수백만 원의 식자재 원가를 절감합니다.
-              </p>
-            </div>
-          </div>
+          {/* 상단 대형 비주얼 프리뷰 카드 + 좌우 화살표 슬라이드 + 하단 1·2·3 컴팩트 줄글 스텝 */}
+          <ServiceOverviewCarousel />
 
           <div className="p-8 rounded-2xl bg-gradient-to-r from-gray-900 to-gray-800 text-white flex flex-col md:flex-row items-center justify-between gap-6 shadow-lg">
             <div className="space-y-1 text-center md:text-left">
