@@ -353,14 +353,14 @@ export default function SupplierBidPage() {
       });
 
       if (!mileageRes.success) {
-        setErrorMsg(mileageRes.error || "보유 마일리지가 부족합니다.");
+        setErrorMsg(mileageRes.error || "보유 셀프캐시가 부족합니다.");
         return;
       }
       setMileageBalance(mileageRes.balanceAfter);
       setDeductedNotice(
         mileageRes.deducted > 0
-          ? `입찰 수수료 마일리지 ${mileageRes.deducted.toLocaleString()}원 차감 완료 (남은 마일리지: ${mileageRes.balanceAfter.toLocaleString()}원)`
-          : `기존 입찰 수정 완료 (추가 마일리지 차감 없음 · 잔액 ${mileageRes.balanceAfter.toLocaleString()}원)`
+          ? `입찰 수수료 셀프캐시 ${mileageRes.deducted.toLocaleString()}원 차감 완료 (남은 셀프캐시: ${mileageRes.balanceAfter.toLocaleString()}원)`
+          : `기존 입찰 수정 완료 (추가 셀프캐시 차감 없음 · 잔액 ${mileageRes.balanceAfter.toLocaleString()}원)`
       );
 
       // 2. 통합 스토어 저장 + 실시간 이벤트 발행
@@ -473,7 +473,7 @@ export default function SupplierBidPage() {
           <div className="flex items-center gap-2">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs">
               <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-zinc-300 font-semibold">보유 마일리지</span>
+              <span className="text-zinc-300 font-semibold">보유 셀프캐시</span>
               <strong className="font-mono tabular-nums text-amber-300 font-black">
                 {mileageBalance.toLocaleString()}원
               </strong>
@@ -520,7 +520,7 @@ export default function SupplierBidPage() {
                   href="/mypage"
                   className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-bold"
                 >
-                  마일리지 내역 확인
+                  셀프캐시 내역 확인
                 </Link>
               </div>
             </div>
@@ -902,7 +902,7 @@ export default function SupplierBidPage() {
                       </span>
                     ) : (
                       <span className="text-zinc-200 font-bold">
-                        입찰 1건당{" "}
+                        입찰 1건당 셀프캐시{" "}
                         <strong className="text-amber-300">
                           {BID_MILEAGE_COST.toLocaleString()}원
                         </strong>{" "}
@@ -939,8 +939,8 @@ export default function SupplierBidPage() {
                         : existingBidId
                         ? "견적 수정 재발송 (0원)"
                         : !hasEnoughMileage
-                        ? "마일리지 부족 (1,000원 필요)"
-                        : `입찰서 발송 (-${BID_MILEAGE_COST.toLocaleString()}원 차감)`}
+                        ? "셀프캐시 부족 (1,000원 필요)"
+                        : `입찰서 발송 (-셀프캐시 ${BID_MILEAGE_COST.toLocaleString()}원)`}
                     </span>
                   </button>
                 </div>

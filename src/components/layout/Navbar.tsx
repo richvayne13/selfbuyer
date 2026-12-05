@@ -211,10 +211,11 @@ export function Navbar() {
                 {currentUser.role === "SUPPLIER" && mileageBalance !== null && (
                   <Link
                     href="/mypage"
-                    title="보유 마일리지 확인 및 충전 (입찰 1건당 1,000원 차감)"
+                    title="보유 셀프캐시 확인 및 충전 (입찰 1건당 1,000원 차감)"
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-black font-mono tabular-nums transition shrink-0 whitespace-nowrap"
                   >
                     <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="font-sans text-[11px] font-extrabold text-amber-700">셀프캐시</span>
                     <span>{mileageBalance.toLocaleString()}원</span>
                   </Link>
                 )}

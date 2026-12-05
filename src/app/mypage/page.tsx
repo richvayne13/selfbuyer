@@ -253,7 +253,7 @@ export default function MyPage() {
       setMileageBalance(res.balanceAfter);
       const ledger = await fetchMileageLedger(currentUser.id);
       setMileageLedger(ledger);
-      setChargeNotice(`${amount.toLocaleString()}원 충전 완료 (잔액 ${res.balanceAfter.toLocaleString()}원)`);
+      setChargeNotice(`셀프캐시 ${amount.toLocaleString()}원 충전 완료 (잔액 ${res.balanceAfter.toLocaleString()}원)`);
     } finally {
       setCharging(false);
     }
@@ -564,12 +564,12 @@ export default function MyPage() {
         {/* 판매자(유통사) 핵심 마이페이지 */}
         {currentUser.role === "SUPPLIER" && (
           <>
-            {/* 핵심 요약 3칸: 보유 마일리지 · 제출한 입찰 · 접수 중 공고 */}
+            {/* 핵심 요약 3칸: 보유 셀프캐시 · 제출한 입찰 · 접수 중 공고 */}
             <section className="grid grid-cols-3 gap-3">
               <div className="bg-white rounded-2xl border-2 border-amber-300 p-4 text-center space-y-1 shadow-xs">
                 <span className="text-[11px] font-bold text-amber-700 flex items-center justify-center gap-1">
                   <Coins className="w-3.5 h-3.5 text-amber-500" />
-                  보유 마일리지
+                  보유 셀프캐시
                 </span>
                 <p className="text-xl sm:text-2xl font-black text-amber-600 font-mono tabular-nums">
                   {mileageBalance.toLocaleString()}원
@@ -590,16 +590,16 @@ export default function MyPage() {
               </div>
             </section>
 
-            {/* 마일리지 관리 (충전 + 차감/충전 내역) */}
+            {/* 셀프캐시 관리 (충전 + 차감/충전 내역) */}
             <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
               <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <Coins className="w-4 h-4 text-amber-500" />
-                    <span>마일리지 관리 (입찰 1건당 {BID_MILEAGE_COST.toLocaleString()}원 차감)</span>
+                    <span>셀프캐시 관리 (입찰 1건당 {BID_MILEAGE_COST.toLocaleString()}원 차감)</span>
                   </h2>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    신규 입찰 제출 시 1,000원이 자동 차감되며, 기존 입찰 수정은 무료입니다.
+                    신규 입찰 제출 시 셀프캐시 1,000원이 자동 차감되며, 기존 입찰 수정은 무료입니다.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -626,7 +626,7 @@ export default function MyPage() {
 
               {mileageLedger.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
-                  아직 마일리지 변동 내역이 없습니다. (기본 지급 10,000원 보유 중)
+                  아직 셀프캐시 변동 내역이 없습니다. (기본 지급 10,000원 보유 중)
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">

@@ -177,12 +177,12 @@ export async function deductMileageForBid(params: {
       success: false,
       deducted: 0,
       balanceAfter: currentBalance,
-      error: `보유 마일리지가 부족합니다. (필요: ${BID_MILEAGE_COST.toLocaleString()}원 / 현재 잔액: ${currentBalance.toLocaleString()}원)`,
+      error: `보유 셀프캐시가 부족합니다. (필요: ${BID_MILEAGE_COST.toLocaleString()}원 / 현재 잔액: ${currentBalance.toLocaleString()}원)`,
     };
   }
 
   const nextBalance = currentBalance - BID_MILEAGE_COST;
-  const description = `[${storeName}] 견적 입찰 1건 제출`;
+  const description = `[${storeName}] 견적 입찰 1건 제출 (셀프캐시 차감)`;
   const now = new Date().toISOString();
 
   writeLocalBalance(userId, nextBalance);
@@ -238,7 +238,7 @@ export async function chargeSupplierMileage(params: {
   const add = Math.max(1000, Math.round(amount));
   const currentBalance = await fetchMileageBalance(userId);
   const nextBalance = currentBalance + add;
-  const description = params.description || `마일리지 ${add.toLocaleString()}원 충전`;
+  const description = params.description || `셀프캐시 ${add.toLocaleString()}원 충전`;
   const now = new Date().toISOString();
 
   writeLocalBalance(userId, nextBalance);

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useRole } from "@/contexts/RoleContext";
+import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
 import { getUnifiedRfqs, getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
 import {
   Search,
@@ -64,19 +65,29 @@ const DEFAULT_STORES: StoreItem[] = [
   },
 ];
 
-const SEOUL_DISTRICTS = [
-  "전체",
-  "종로구",
-  "성동구",
-  "강남구",
-  "마포구",
-  "중구",
-  "동대문구",
-  "용산구",
-  "도봉구",
-  "노원구",
-  "강북구",
-];
+const REGION_PROVINCES = ["전체", "서울특별시", "경기도", "인천광역시"] as const;
+type RegionProvince = (typeof REGION_PROVINCES)[number];
+
+function matchesProvince(location: string, province: RegionProvince): boolean {
+  if (province === "전체") return true;
+  if (province === "서울특별시") return location.includes("서울");
+  if (province === "경기도") return location.includes("경기");
+  if (province === "인천광역시") return location.includes("인천");
+  return true;
+}
+
+function matchesDistrict(location: string, province: RegionProvince, district: string): boolean {
+  if (province === "전체") return true;
+  if (!matchesProvince(location, province)) return false;
+  if (district === "전체") return true;
+  // "성남시 분당구"처럼 시+구 형태면 구 이름 또는 전체 문자열로 매칭
+  if (location.includes(district)) return true;
+  const parts = district.split(" ").filter(Boolean);
+  if (parts.length === 2) {
+    return location.includes(parts[0]) && location.includes(parts[1]);
+  }
+  return false;
+}
 
 const MEAT_CUT_FILTERS = [
   "전체 품목",
@@ -103,6 +114,7 @@ export function SupplierHomeDashboard() {
   const { currentUser } = useRole();
   const [stores, setStores] = useState<StoreItem[]>(DEFAULT_STORES);
   const [searchTab, setSearchTab] = useState<"region" | "item" | "business">("region");
+  const [selectedProvince, setSelectedProvince] = useState<RegionProvince>("전체");
   const [selectedDistrict, setSelectedDistrict] = useState("전체");
   const [selectedMeatCut, setSelectedMeatCut] = useState("전체 품목");
   const [selectedBusiness, setSelectedBusiness] = useState("전체 업태");
@@ -221,8 +233,7 @@ export function SupplierHomeDashboard() {
 
       // 2. 탭별 세부 필터링
       if (searchTab === "region") {
-        if (selectedDistrict === "전체") return true;
-        return store.location.includes(selectedDistrict);
+        return matchesDistrict(store.location, selectedProvince, selectedDistrict);
       } else if (searchTab === "item") {
         if (selectedMeatCut === "전체 품목") return true;
         return store.wantedMeat.some((m) =>
@@ -250,14 +261,22 @@ export function SupplierHomeDashboard() {
 
       return true;
     });
-  }, [stores, searchTab, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
+  }, [stores, searchTab, selectedProvince, selectedDistrict, selectedMeatCut, selectedBusiness, searchKeyword]);
 
   const resetFilters = () => {
+    setSelectedProvince("전체");
     setSelectedDistrict("전체");
     setSelectedMeatCut("전체 품목");
     setSelectedBusiness("전체 업태");
     setSearchKeyword("");
   };
+
+  const activeRegionLabel =
+    selectedProvince === "전체"
+      ? "전체 지역"
+      : selectedDistrict === "전체"
+      ? `${selectedProvince} 전체`
+      : `${selectedProvince} ${selectedDistrict}`;
 
   return (
     <div className="min-h-screen bg-[#fafbfc] text-slate-900 pb-20">
@@ -370,25 +389,112 @@ export function SupplierHomeDashboard() {
           </div>
 
           {/* 탭별 세부 필터 버튼 리스트 */}
-          {/* 1) 권역별 탭 선택 시 */}
+          {/* 1) 권역별 탭 선택 시: 서울특별시 / 경기도 / 인천광역시 1단계 -> 하위 시/군/구 2단계 */}
           {searchTab === "region" && (
-            <div className="flex flex-wrap items-center gap-2 text-xs animate-in fade-in duration-150">
-              <span className="font-bold text-slate-700 mr-2 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-rose-500" /> 지역 권역:
-              </span>
-              {SEOUL_DISTRICTS.map((district) => (
-                <button
-                  key={district}
-                  onClick={() => setSelectedDistrict(district)}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                    selectedDistrict === district
-                      ? "bg-slate-900 text-white shadow-xs"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {district === "종로구" ? "종로구에 위치한 사장님들" : district}
-                </button>
-              ))}
+            <div className="space-y-3 text-xs animate-in fade-in duration-150">
+              {/* 1단계: 시/도 선택 (전체 · 서울특별시 · 경기도 · 인천광역시) */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-700 mr-1 flex items-center gap-1 shrink-0">
+                  <MapPin className="w-3.5 h-3.5 text-rose-500" /> 시·도 권역:
+                </span>
+                {REGION_PROVINCES.map((prov) => {
+                  const count = stores.filter((s) => matchesProvince(s.location, prov)).length;
+                  const active = selectedProvince === prov;
+                  return (
+                    <button
+                      key={prov}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProvince(prov);
+                        setSelectedDistrict("전체");
+                      }}
+                      className={`px-3.5 py-2 rounded-xl font-black transition cursor-pointer flex items-center gap-1.5 border ${
+                        active
+                          ? "bg-slate-900 text-white border-slate-900 shadow-sm ring-2 ring-slate-900/15"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-slate-400 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>{prov}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                          active
+                            ? "bg-emerald-500 text-slate-950 font-black"
+                            : count > 0
+                            ? "bg-emerald-100 text-emerald-700 font-bold"
+                            : "bg-slate-100 text-slate-400"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 2단계: 선택한 시/도의 전체 자치구/시/군 (서울 25구 · 경기 44시군구 · 인천 10구군) */}
+              {selectedProvince !== "전체" && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-extrabold text-slate-700">
+                      {selectedProvince} 세부 시·군·구 선택 (
+                      {SIGNUP_REGION_DISTRICTS[selectedProvince]?.length || 0}개 지역)
+                    </span>
+                    {selectedDistrict !== "전체" && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDistrict("전체")}
+                        className="text-blue-600 hover:underline font-bold cursor-pointer"
+                      >
+                        {selectedProvince} 전체 보기
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDistrict("전체")}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer ${
+                        selectedDistrict === "전체"
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-white text-slate-600 border border-slate-200 hover:border-emerald-400"
+                      }`}
+                    >
+                      {selectedProvince} 전체
+                    </button>
+                    {(SIGNUP_REGION_DISTRICTS[selectedProvince] || []).map((district) => {
+                      const dCount = stores.filter((s) =>
+                        matchesDistrict(s.location, selectedProvince, district)
+                      ).length;
+                      const active = selectedDistrict === district;
+                      return (
+                        <button
+                          key={district}
+                          type="button"
+                          onClick={() => setSelectedDistrict(district)}
+                          className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer inline-flex items-center gap-1 ${
+                            active
+                              ? "bg-slate-900 text-white shadow-xs ring-2 ring-slate-900/15"
+                              : dCount > 0
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
+                              : "bg-white text-slate-600 border border-slate-200 hover:border-slate-400"
+                          }`}
+                        >
+                          <span>{district}</span>
+                          {dCount > 0 && (
+                            <span
+                              className={`text-[9px] px-1 rounded-full font-black font-mono ${
+                                active ? "bg-emerald-400 text-slate-950" : "bg-emerald-600 text-white"
+                              }`}
+                            >
+                              {dCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -445,7 +551,7 @@ export function SupplierHomeDashboard() {
                 <span>🥩</span> 육류 업체를 찾고 있어요
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                {searchTab === "region" && `현재 고기 납품 업체를 적극적으로 찾고 있는 ${selectedDistrict} 매장들입니다.`}
+                {searchTab === "region" && `현재 고기 납품 업체를 적극적으로 찾고 있는 ${activeRegionLabel} 매장들입니다.`}
                 {searchTab === "item" && `현재 [${selectedMeatCut}] 공급 업체를 우선적으로 찾고 있는 매장들입니다.`}
                 {searchTab === "business" && `[${selectedBusiness}] 업태에 맞춰 전문 육류 소싱을 원하는 매장들입니다.`}
               </p>
@@ -454,7 +560,7 @@ export function SupplierHomeDashboard() {
               <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                 실시간 {filteredStores.length}개 매장 매칭됨
               </span>
-              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedDistrict !== "전체") && (
+              {(searchKeyword || selectedMeatCut !== "전체 품목" || selectedBusiness !== "전체 업태" || selectedProvince !== "전체" || selectedDistrict !== "전체") && (
                 <button
                   onClick={resetFilters}
                   className="text-xs text-slate-500 hover:text-slate-800 font-bold underline"
@@ -507,6 +613,10 @@ export function SupplierHomeDashboard() {
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5 truncate">{store.tagline}</p>
+                  <p className="text-[10px] text-blue-700 font-bold mt-1 flex items-center gap-1 truncate">
+                    <MapPin className="w-3 h-3 shrink-0 text-blue-500" />
+                    <span className="truncate">{store.location}</span>
+                  </p>
                 </div>
 
                 {/* 카드 본체: 매장 어필 정보 & 원하는 품목 */}
@@ -619,6 +729,10 @@ export function SupplierHomeDashboard() {
                 <div className="p-4 border-b border-slate-100 bg-slate-50/50">
                   <h3 className="font-black text-slate-900 text-base">{store.name}</h3>
                   <p className="text-[11px] text-slate-500 mt-0.5 truncate">{store.tagline}</p>
+                  <p className="text-[10px] text-blue-700 font-bold mt-1 flex items-center gap-1 truncate">
+                    <MapPin className="w-3 h-3 shrink-0 text-blue-500" />
+                    <span className="truncate">{store.location}</span>
+                  </p>
                 </div>
 
                 <div className="p-4 space-y-3.5 flex-1 text-xs">
