@@ -24,7 +24,77 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
   return (
     <div className="w-full flex flex-col min-h-screen bg-white overflow-hidden">
       {/* =========================================================================
-          SECTION 1. 첫 화면: 좌우 50:50 분리 Hero (BUYER 화이트 vs SUPPLIER 블랙)
+          SECTION 1. 첫 화면 대형 배너: "매장내 관리부터 매장외 관리까지 사장님의 구매 업무를 덜어드릴게요"
+         ========================================================================= */}
+      <section id="banner" className="w-full bg-[#fcfcfc] py-20 sm:py-28 lg:py-36 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/40 via-indigo-50/30 to-emerald-100/40 blur-3xl pointer-events-none rounded-full" />
+
+        <div className="max-w-5xl mx-auto text-center space-y-8 relative z-10">
+          <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white border border-gray-200/80 shadow-xs text-xs sm:text-sm font-bold text-gray-700">
+            <Sparkles className="w-4 h-4 text-blue-600" />
+            <span>셀프바이어의 약속</span>
+          </div>
+
+          <div className="space-y-3 sm:space-y-4">
+            <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
+              매장내 관리부터
+            </h1>
+            <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
+              매장외 관리까지
+            </h2>
+            <p className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-blue-600 tracking-tight leading-tight pt-2 sm:pt-4 break-keep">
+              사장님의 구매 업무를 덜어드릴게요
+            </p>
+          </div>
+
+          <p className="text-sm sm:text-lg text-gray-500 font-medium max-w-2xl mx-auto leading-relaxed pt-2 break-keep">
+            발품 팔던 거래처 미팅, 매달 오르는 불투명한 식자재 단가 비교까지.<br className="hidden sm:inline" />
+            {" "}품목만 등록하면 셀프바이어가 가장 투명하고 합리적인 직거래를 연결합니다.
+          </p>
+
+          <div className="pt-6 sm:pt-8 flex flex-wrap items-center justify-center gap-4">
+            {isBuyerLocked ? (
+              <button
+                type="button"
+                disabled
+                title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
+                className="px-8 py-4 rounded-2xl bg-gray-200 text-gray-500 font-bold text-base sm:text-lg flex items-center space-x-2 whitespace-nowrap shrink-0 opacity-60 cursor-not-allowed"
+              >
+                <Lock className="w-5 h-5" />
+                <span>BUYER 메인 비활성화</span>
+              </button>
+            ) : onSwitchView ? (
+              <button
+                type="button"
+                onClick={() => onSwitchView("buyer")}
+                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>BUYER 메인으로 시작하기</span>
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            ) : (
+              <Link
+                href="/buyer"
+                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
+              >
+                <span>BUYER 메인으로 시작하기</span>
+                <ArrowRight className="w-5 h-5" />
+              </Link>
+            )}
+
+            <Link
+              href="/pilot"
+              className="px-8 py-4 rounded-2xl bg-white hover:bg-gray-50 text-blue-600 border-2 border-blue-600 font-bold text-base sm:text-lg shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-5 h-5 text-blue-600" />
+              <span>시범 사이트에서 즉시 체험하기</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION 2. 좌우 50:50 분리 Hero (BUYER 화이트 vs SUPPLIER 블랙)
          ========================================================================= */}
       <section id="split-hero" className="w-full border-b border-gray-200">
         <div className="grid grid-cols-1 lg:grid-cols-2 min-h-[calc(100vh-5rem)]">
@@ -45,11 +115,11 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                   SELFBUYER의 페인 포인트와 이 불편함이 SELFBUYER에서 해소되는 느낌이 들도록
                 </p>
 
-                <h1 className="text-2xl sm:text-3xl xl:text-4xl font-black text-gray-950 leading-snug tracking-tight break-keep">
+                <h2 className="text-2xl sm:text-3xl xl:text-4xl font-black text-gray-950 leading-snug tracking-tight break-keep">
                   구매할 품목 정보만 기재하면<br className="hidden sm:inline" />
                   {" "}<span className="text-blue-600">여러 SUPPLIER</span>로부터 견적을 받고<br className="hidden sm:inline" />
                   {" "}가장 합리적인 거래처 선정까지,
-                </h1>
+                </h2>
               </div>
 
               {/* 페인포인트 1~4번 카드 리스트 */}
@@ -246,76 +316,6 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                 </Link>
               )}
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 2. 대형 배너: "매장내 관리부터 매장외 관리까지 사장님의 구매 업무를 덜어드릴게요"
-         ========================================================================= */}
-      <section id="banner" className="w-full bg-[#fcfcfc] py-20 sm:py-28 lg:py-36 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/40 via-indigo-50/30 to-emerald-100/40 blur-3xl pointer-events-none rounded-full" />
-
-        <div className="max-w-5xl mx-auto text-center space-y-8 relative z-10">
-          <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white border border-gray-200/80 shadow-xs text-xs sm:text-sm font-bold text-gray-700">
-            <Sparkles className="w-4 h-4 text-blue-600" />
-            <span>셀프바이어의 약속</span>
-          </div>
-
-          <div className="space-y-3 sm:space-y-4">
-            <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
-              매장내 관리부터
-            </h2>
-            <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
-              매장외 관리까지
-            </h2>
-            <p className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-blue-600 tracking-tight leading-tight pt-2 sm:pt-4 break-keep">
-              사장님의 구매 업무를 덜어드릴게요
-            </p>
-          </div>
-
-          <p className="text-sm sm:text-lg text-gray-500 font-medium max-w-2xl mx-auto leading-relaxed pt-2 break-keep">
-            발품 팔던 거래처 미팅, 매달 오르는 불투명한 식자재 단가 비교까지.<br className="hidden sm:inline" />
-            {" "}품목만 등록하면 셀프바이어가 가장 투명하고 합리적인 직거래를 연결합니다.
-          </p>
-
-          <div className="pt-6 sm:pt-8 flex flex-wrap items-center justify-center gap-4">
-            {isBuyerLocked ? (
-              <button
-                type="button"
-                disabled
-                title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
-                className="px-8 py-4 rounded-2xl bg-gray-200 text-gray-500 font-bold text-base sm:text-lg flex items-center space-x-2 whitespace-nowrap shrink-0 opacity-60 cursor-not-allowed"
-              >
-                <Lock className="w-5 h-5" />
-                <span>BUYER 메인 비활성화</span>
-              </button>
-            ) : onSwitchView ? (
-              <button
-                type="button"
-                onClick={() => onSwitchView("buyer")}
-                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>BUYER 메인으로 시작하기</span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            ) : (
-              <Link
-                href="/buyer"
-                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
-              >
-                <span>BUYER 메인으로 시작하기</span>
-                <ArrowRight className="w-5 h-5" />
-              </Link>
-            )}
-
-            <Link
-              href="/pilot"
-              className="px-8 py-4 rounded-2xl bg-white hover:bg-gray-50 text-blue-600 border-2 border-blue-600 font-bold text-base sm:text-lg shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-5 h-5 text-blue-600" />
-              <span>시범 사이트에서 즉시 체험하기</span>
-            </Link>
           </div>
         </div>
       </section>
