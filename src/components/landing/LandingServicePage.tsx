@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
 import heroIllustration from "@/assets/selfbuyer-hero-illustration.jpg";
 import { ServiceOverviewCarousel } from "@/components/landing/ServiceOverviewCarousel";
+import { WebtoonStoryCarousel } from "@/components/landing/WebtoonStoryCarousel";
 import {
   ArrowRight,
   Sparkles,
@@ -134,48 +135,8 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                 </h2>
               </div>
 
-              {/* 페인포인트 1~4번 카드 리스트 */}
-              <div className="space-y-3.5 pt-4 border-t border-gray-100">
-                {/* 1번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-gray-50/90 border border-gray-100 hover:bg-gray-100/80 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-sm">
-                    1
-                  </div>
-                  <p className="text-sm sm:text-base text-gray-800 font-medium leading-relaxed break-keep">
-                    기존 납품처의 단가인상에 대처할 수 없는 당혹스러움
-                  </p>
-                </div>
-
-                {/* 2번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-gray-50/90 border border-gray-100 hover:bg-gray-100/80 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-sm">
-                    2
-                  </div>
-                  <p className="text-sm sm:text-base text-gray-800 font-medium leading-relaxed break-keep">
-                    그래서 대체업체를 찾아보았지만, 잘 노출되어 있는 대형 거래처들은 단가의 메리트가 적음
-                  </p>
-                </div>
-
-                {/* 3번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-gray-50/90 border border-gray-100 hover:bg-gray-100/80 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-sm">
-                    3
-                  </div>
-                  <p className="text-sm sm:text-base text-gray-800 font-medium leading-relaxed break-keep">
-                    수소문해서 인근의 영세한 업자를 찾더라도, 직접 매장에서 일하는 사장님이 거래처와의 미팅을 하고, 견적서를 받아 직접 견적 비교하기엔 시간적으로 여유가 부족함
-                  </p>
-                </div>
-
-                {/* 4번 (해결/결과 강조) */}
-                <div className="flex items-center space-x-4 p-4.5 sm:p-5 rounded-2xl bg-blue-50 border border-blue-200 shadow-xs">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-sm shadow-xs">
-                    4
-                  </div>
-                  <p className="text-sm sm:text-base text-blue-950 font-bold leading-relaxed break-keep">
-                    바쁜 일정 속에서도 품목·사용량 등록 한 번으로 여러 전문 도매상 단가를 한눈에 비교하고 최적의 거래처를 선정
-                  </p>
-                </div>
-              </div>
+              {/* 페인포인트 1~4번 웹툰 카드 자동 슬라이드 */}
+              <WebtoonStoryCarousel variant="buyer" />
             </div>
 
             {/* 좌측 하단 액션 버튼 그룹 */}
@@ -244,48 +205,8 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
                 </h2>
               </div>
 
-              {/* 페인포인트 1~4번 카드 리스트 */}
-              <div className="space-y-3.5 pt-4 border-t border-zinc-700">
-                {/* 1번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-zinc-700 text-zinc-200 flex items-center justify-center font-bold text-sm">
-                    1
-                  </div>
-                  <p className="text-sm sm:text-base text-zinc-200 font-medium leading-relaxed break-keep">
-                    합리적인 단가엔 자신있지만, 거래처 발굴이 어려움
-                  </p>
-                </div>
-
-                {/* 2번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-zinc-700 text-zinc-200 flex items-center justify-center font-bold text-sm">
-                    2
-                  </div>
-                  <p className="text-sm sm:text-base text-zinc-200 font-medium leading-relaxed break-keep">
-                    어쩔수없이 마케팅과 영업에 비용을 씀으로써, 자신있었던 <span className="text-white font-bold">"합리적인 단가"</span>에서 경쟁력을 잃고 있음.
-                  </p>
-                </div>
-
-                {/* 3번 */}
-                <div className="flex items-center space-x-4 p-4 sm:p-4.5 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-zinc-700 text-zinc-200 flex items-center justify-center font-bold text-sm">
-                    3
-                  </div>
-                  <p className="text-sm sm:text-base text-zinc-200 font-medium leading-relaxed break-keep">
-                    여러 매장을 발로 뛰며 방문해도, 연락이 오는 사장님은 50명중 하나
-                  </p>
-                </div>
-
-                {/* 4번 */}
-                <div className="flex items-center space-x-4 p-4.5 sm:p-5 rounded-2xl bg-emerald-950/40 border border-emerald-500/50 shadow-xs">
-                  <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-500 text-zinc-950 flex items-center justify-center font-black text-sm shadow-xs">
-                    4
-                  </div>
-                  <p className="text-sm sm:text-base text-emerald-300 font-bold leading-relaxed break-keep">
-                    SELFBUYER에서 별도의 마케팅과 영업 비용없이 직접 거래처를 찾게 되는 SUPPLIER
-                  </p>
-                </div>
-              </div>
+              {/* 페인포인트 1~4번 웹툰 카드 자동 슬라이드 */}
+              <WebtoonStoryCarousel variant="supplier" />
             </div>
 
             {/* 우측 하단 액션 버튼 그룹 */}
