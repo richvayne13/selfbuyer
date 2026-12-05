@@ -12,9 +12,14 @@ import {
   Sparkles,
   FileSpreadsheet,
   Lock,
+  Coins,
 } from "lucide-react";
 import BidTableLogo from "@/components/layout/BidTableLogo";
 import { NavbarNotificationBell } from "@/components/layout/NavbarNotificationBell";
+import {
+  fetchMileageBalance,
+  getCachedMileageBalance,
+} from "@/lib/mileage-store";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -22,6 +27,28 @@ export function Navbar() {
   const { currentUser, logout } = useRole();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentView, setCurrentView] = useState<string>("service");
+  const [mileageBalance, setMileageBalance] = useState<number | null>(null);
+
+  // 판매자 로그인 시 실시간 마일리지 잔액 동기화
+  useEffect(() => {
+    if (currentUser?.role !== "SUPPLIER") {
+      setMileageBalance(null);
+      return;
+    }
+    setMileageBalance(getCachedMileageBalance(currentUser.id));
+    void fetchMileageBalance(currentUser.id).then((bal) => setMileageBalance(bal));
+
+    const onMileageUpdated = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.userId === currentUser.id && typeof detail?.balance === "number") {
+        setMileageBalance(detail.balance);
+      } else {
+        void fetchMileageBalance(currentUser.id).then((bal) => setMileageBalance(bal));
+      }
+    };
+    window.addEventListener("selfbuyer:mileage_updated", onMileageUpdated);
+    return () => window.removeEventListener("selfbuyer:mileage_updated", onMileageUpdated);
+  }, [currentUser]);
 
   // 현재 브라우저 URL의 view 파라미터나 라우트 확인
   useEffect(() => {
@@ -179,6 +206,16 @@ export function Navbar() {
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>회원명부 엑셀</span>
+                  </Link>
+                )}
+                {currentUser.role === "SUPPLIER" && mileageBalance !== null && (
+                  <Link
+                    href="/mypage"
+                    title="보유 마일리지 확인 및 충전 (입찰 1건당 1,000원 차감)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-black font-mono tabular-nums transition shrink-0 whitespace-nowrap"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>{mileageBalance.toLocaleString()}원</span>
                   </Link>
                 )}
                 <Link

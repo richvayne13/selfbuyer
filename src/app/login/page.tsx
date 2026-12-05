@@ -34,7 +34,7 @@ export default function LoginPage() {
 
   const routeAfterLogin = (role: string) => {
     if (role === "SUPPLIER") {
-      router.push("/mypage");
+      router.push("/supplier");
     } else if (role === "ADMIN") {
       router.push("/admin");
     } else {
@@ -105,7 +105,7 @@ export default function LoginPage() {
         if (sbRes.success && sbRes.user) {
           mirrorUserToLocalRegistry(sbRes.user);
           setCurrentUser(sbRes.user);
-          if (sbRes.user.role === "SUPPLIER") router.push("/supplier/rfqs");
+          if (sbRes.user.role === "SUPPLIER") router.push("/supplier");
           else if (sbRes.user.role === "ADMIN") router.push("/admin");
           else router.push("/");
           return;
@@ -114,7 +114,7 @@ export default function LoginPage() {
       const result = loginUser(demoEmail, demoPass);
       if (result.success && result.user) {
         setCurrentUser(result.user);
-        if (result.user.role === "SUPPLIER") router.push("/supplier/rfqs");
+        if (result.user.role === "SUPPLIER") router.push("/supplier");
         else if (result.user.role === "ADMIN") router.push("/admin");
         else router.push("/");
       }

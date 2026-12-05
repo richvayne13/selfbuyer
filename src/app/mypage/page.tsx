@@ -6,6 +6,14 @@ import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
 import { createClient } from "@/lib/supabase/client";
 import { getUnifiedRfqs, UnifiedRfq } from "@/lib/unified-rfq-store";
+import {
+  BID_MILEAGE_COST,
+  MileageLedgerItem,
+  chargeSupplierMileage,
+  fetchMileageBalance,
+  fetchMileageLedger,
+  getCachedMileageBalance,
+} from "@/lib/mileage-store";
 import { formatPrice } from "@/lib/utils";
 import {
   User,
@@ -25,6 +33,8 @@ import {
   Building2,
   MessageSquare,
   Users,
+  Coins,
+  PlusCircle,
 } from "lucide-react";
 
 interface LiveBidSummary {
@@ -54,6 +64,10 @@ export default function MyPage() {
   const [rfqs, setRfqs] = useState<UnifiedRfq[]>([]);
   const [bids, setBids] = useState<LiveBidSummary[]>([]);
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
+  const [mileageBalance, setMileageBalance] = useState<number>(0);
+  const [mileageLedger, setMileageLedger] = useState<MileageLedgerItem[]>([]);
+  const [charging, setCharging] = useState(false);
+  const [chargeNotice, setChargeNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadMyData = useCallback(async () => {
@@ -195,6 +209,16 @@ export default function MyPage() {
       setRfqs(mergedRfqs);
       setBids(bidList);
       setContracts(contractList);
+
+      if (currentUser.role === "SUPPLIER") {
+        setMileageBalance(getCachedMileageBalance(currentUser.id));
+        const [bal, ledger] = await Promise.all([
+          fetchMileageBalance(currentUser.id),
+          fetchMileageLedger(currentUser.id),
+        ]);
+        setMileageBalance(bal);
+        setMileageLedger(ledger);
+      }
     } finally {
       setLoading(false);
     }
@@ -202,7 +226,38 @@ export default function MyPage() {
 
   useEffect(() => {
     void loadMyData();
-  }, [loadMyData]);
+    const onMileageUpdated = () => {
+      if (currentUser?.role === "SUPPLIER") {
+        void Promise.all([
+          fetchMileageBalance(currentUser.id),
+          fetchMileageLedger(currentUser.id),
+        ]).then(([bal, ledger]) => {
+          setMileageBalance(bal);
+          setMileageLedger(ledger);
+        });
+      }
+    };
+    window.addEventListener("selfbuyer:mileage_updated", onMileageUpdated);
+    return () => window.removeEventListener("selfbuyer:mileage_updated", onMileageUpdated);
+  }, [currentUser, loadMyData]);
+
+  const handleChargeMileage = async (amount: number) => {
+    if (!currentUser || charging) return;
+    setCharging(true);
+    setChargeNotice(null);
+    try {
+      const res = await chargeSupplierMileage({
+        userId: currentUser.id,
+        amount,
+      });
+      setMileageBalance(res.balanceAfter);
+      const ledger = await fetchMileageLedger(currentUser.id);
+      setMileageLedger(ledger);
+      setChargeNotice(`${amount.toLocaleString()}원 충전 완료 (잔액 ${res.balanceAfter.toLocaleString()}원)`);
+    } finally {
+      setCharging(false);
+    }
+  };
 
   const handleLogout = () => {
     logout();
@@ -509,21 +564,100 @@ export default function MyPage() {
         {/* 판매자(유통사) 핵심 마이페이지 */}
         {currentUser.role === "SUPPLIER" && (
           <>
+            {/* 핵심 요약 3칸: 보유 마일리지 · 제출한 입찰 · 접수 중 공고 */}
             <section className="grid grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl border-2 border-amber-300 p-4 text-center space-y-1 shadow-xs">
+                <span className="text-[11px] font-bold text-amber-700 flex items-center justify-center gap-1">
+                  <Coins className="w-3.5 h-3.5 text-amber-500" />
+                  보유 마일리지
+                </span>
+                <p className="text-xl sm:text-2xl font-black text-amber-600 font-mono tabular-nums">
+                  {mileageBalance.toLocaleString()}원
+                </p>
+                <span className="text-[10px] text-slate-400 block">
+                  입찰 {Math.floor(mileageBalance / BID_MILEAGE_COST)}건 가능
+                </span>
+              </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
                 <span className="text-[11px] font-bold text-slate-500">제출한 입찰</span>
-                <p className="text-2xl font-black text-emerald-600">{bids.length}건</p>
+                <p className="text-xl sm:text-2xl font-black text-emerald-600">{bids.length}건</p>
+                <span className="text-[10px] text-slate-400 block">건당 1,000원 차감</span>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
                 <span className="text-[11px] font-bold text-slate-500">접수 중 공고</span>
-                <p className="text-2xl font-black text-blue-600">{openRfqs.length}건</p>
+                <p className="text-xl sm:text-2xl font-black text-blue-600">{openRfqs.length}건</p>
+                <span className="text-[10px] text-slate-400 block">실시간 오픈</span>
               </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center space-y-1">
-                <span className="text-[11px] font-bold text-slate-500">배송 권역</span>
-                <p className="text-2xl font-black text-slate-900">
-                  {currentUser.regions?.length || 1}곳
-                </p>
+            </section>
+
+            {/* 마일리지 관리 (충전 + 차감/충전 내역) */}
+            <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Coins className="w-4 h-4 text-amber-500" />
+                    <span>마일리지 관리 (입찰 1건당 {BID_MILEAGE_COST.toLocaleString()}원 차감)</span>
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    신규 입찰 제출 시 1,000원이 자동 차감되며, 기존 입찰 수정은 무료입니다.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[10000, 30000, 50000, 100000].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={charging}
+                      onClick={() => void handleChargeMileage(amt)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-black transition cursor-pointer disabled:opacity-50"
+                    >
+                      <PlusCircle className="w-3 h-3 text-amber-600" />
+                      <span>+{amt / 10000}만원</span>
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {chargeNotice && (
+                <div className="px-6 py-2.5 bg-emerald-50 border-b border-emerald-100 text-xs font-bold text-emerald-700">
+                  ✓ {chargeNotice}
+                </div>
+              )}
+
+              {mileageLedger.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  아직 마일리지 변동 내역이 없습니다. (기본 지급 10,000원 보유 중)
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  {mileageLedger.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between gap-3 px-6 py-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 truncate">{tx.description}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {new Date(tx.createdAt).toLocaleString("ko-KR")}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0 font-mono tabular-nums">
+                        <p
+                          className={`font-black ${
+                            tx.amount < 0 ? "text-rose-600" : "text-emerald-600"
+                          }`}
+                        >
+                          {tx.amount > 0 ? "+" : ""}
+                          {tx.amount.toLocaleString()}원
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          잔액 {tx.balanceAfter.toLocaleString()}원
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
