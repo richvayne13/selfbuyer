@@ -238,6 +238,41 @@ export const DEFAULT_ACCOUNTS: UserAccount[] = [
     createdAt: "2026-01-01",
   },
   {
+    id: "b0000000-0000-0000-0000-000000000002",
+    email: "dowon@public.com",
+    password: "password123",
+    name: "퍼블릭 도원",
+    role: "RESTAURANT",
+    description: "서울특별시 강남구 도산대로 312 (신사동) / 스테이크 & 다이닝 (현재 견적 미접수)",
+    badge: "입점 식당 (구매자)",
+    businessNumber: "211-88-45102",
+    representative: "도원 대표",
+    phone: "010-5544-8899",
+    address: "서울특별시 강남구 도산대로 312 (신사동)",
+    cuisine: "스테이크 & 다이닝",
+    monthlySpend: "1,200만원",
+    paymentTerms: "월말정산",
+    categories: ["육류 (소고기/돼지고기)"],
+    regions: ["서울특별시 강남구"],
+    taxType: "일반과세자",
+    businessVerified: true,
+    openingDate: "2022-05-01",
+    operatingYears: 5,
+    naverReviewCount: 2150,
+    lastYearRevenueTier: "5억 ~ 10억",
+    safePayOptIn: false,
+    safePayTxCount: 0,
+    badgeExposure: {
+      operating_years: true,
+      active_store: false,
+      revenue_tier: true,
+      safe_pay: false,
+    },
+    earnedBadges: ["영업 5년차", "매출 5억 ~ 10억"],
+    status: "ACTIVE",
+    createdAt: "2026-02-01",
+  },
+  {
     id: "c0000000-0000-0000-0000-000000000001",
     email: "soonra@meat.com",
     password: "password123",
@@ -284,10 +319,13 @@ export function getRegisteredUsers(): UserAccount[] {
       mutated = true;
     }
 
-    // 기존 시드 구매자 계정에 신뢰 배지 백데이터가 비어 있으면 최신 기본값 보강
+    // 기존 시드 구매자 계정이 누락되었으면 추가, 배지 백데이터가 비어 있으면 보강
     DEFAULT_ACCOUNTS.filter((d) => d.role === "RESTAURANT").forEach((seed) => {
       const idx = list.findIndex((u) => u.email.toLowerCase() === seed.email.toLowerCase());
-      if (idx !== -1 && list[idx].operatingYears === undefined) {
+      if (idx === -1) {
+        list.push(seed);
+        mutated = true;
+      } else if (list[idx].operatingYears === undefined) {
         list[idx] = {
           ...seed,
           ...list[idx],

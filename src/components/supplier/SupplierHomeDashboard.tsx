@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useRole } from "@/contexts/RoleContext";
 import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
+import { getRegisteredUsers } from "@/lib/auth-storage";
 import { getUnifiedRfqs, getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
 import {
   Search,
@@ -62,6 +63,24 @@ const DEFAULT_STORES: StoreItem[] = [
     targetPriceHighlight: "견적 접수중 · 살치/채끝/안심 역제안 모집",
     isReceivingQuotes: true,
     quoteAcceptPeriod: "7일 이내 마감",
+  },
+  {
+    rfqId: undefined,
+    name: "퍼블릭 도원",
+    category: "스테이크 & 다이닝",
+    tagline: "강남구 신사동 스테이크 & 다이닝",
+    appeal: {
+      representativeImg: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80",
+      reviewCount: 21,
+      rating: 4.9,
+      reviewText: "현재 진행 중인 구매요청서가 없습니다 (견적 미접수)",
+    },
+    wantedMeat: ["살치살", "채끝등심", "안심"],
+    wantedSeafood: [],
+    location: "서울특별시 강남구 도산대로 312 (신사동)",
+    monthlyMeatKg: "월 약 350kg",
+    targetPriceHighlight: "견적 미접수 (현재 요청 대기중)",
+    isReceivingQuotes: false,
   },
 ];
 
@@ -205,6 +224,70 @@ export function SupplierHomeDashboard() {
           isReceivingQuotes: isReceiving,
         });
       }
+
+      // 3. 등록된 구매자(RESTAURANT) 중 현재 OPEN 구매요청서가 없는 매장도 '견적 미접수(빨간색)' 상태로 함께 노출
+      try {
+        const { data: buyerProfiles } = await supabase
+          .from("profiles")
+          .select("id, company_name, address, trust_score")
+          .eq("role", "RESTAURANT")
+          .order("company_name", { ascending: true });
+
+        for (const bp of (buyerProfiles || []) as any[]) {
+          const name = bp.company_name;
+          if (!name || seenNames.has(name)) continue;
+          seenNames.add(name);
+          liveList.push({
+            rfqId: undefined,
+            name,
+            category: "스테이크 & 다이닝",
+            tagline: "현재 진행 중인 견적 요청 없음",
+            appeal: {
+              representativeImg:
+                "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80",
+              reviewCount: 21,
+              rating: 4.9,
+              reviewText: "현재 진행 중인 구매요청서가 없습니다 (견적 미접수)",
+            },
+            wantedMeat: ["살치살", "채끝등심", "안심"],
+            wantedSeafood: [],
+            location: bp.address || "서울특별시 강남구 도산대로 312 (신사동)",
+            monthlyMeatKg: "견적 미접수",
+            targetPriceHighlight: "견적 미접수 (현재 요청 대기중)",
+            isReceivingQuotes: false,
+          });
+        }
+      } catch {
+        // 오프라인 시 로컬 등록 구매자 병합
+      }
+
+      // 로컬 등록 구매자 중 누락된 미접수 매장(퍼블릭 도원 등) 보강
+      for (const localBuyer of getRegisteredUsers().filter((u) => u.role === "RESTAURANT")) {
+        if (seenNames.has(localBuyer.name)) continue;
+        seenNames.add(localBuyer.name);
+        liveList.push({
+          rfqId: undefined,
+          name: localBuyer.name,
+          category: localBuyer.cuisine || "외식 사업장",
+          tagline: "현재 진행 중인 견적 요청 없음",
+          appeal: {
+            representativeImg:
+              "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80",
+            reviewCount: 21,
+            rating: 4.9,
+            reviewText: "현재 진행 중인 구매요청서가 없습니다 (견적 미접수)",
+          },
+          wantedMeat: ["살치살", "채끝등심", "안심"],
+          wantedSeafood: [],
+          location: localBuyer.address || localBuyer.regions?.[0] || "서울특별시 강남구",
+          monthlyMeatKg: "견적 미접수",
+          targetPriceHighlight: "견적 미접수 (현재 요청 대기중)",
+          isReceivingQuotes: false,
+        });
+      }
+
+      // 견적 접수중(초록) 매장을 앞에, 견적 미접수(빨강) 매장을 뒤에 정렬
+      liveList.sort((a, b) => Number(Boolean(b.isReceivingQuotes)) - Number(Boolean(a.isReceivingQuotes)));
 
       if (liveList.length > 0) {
         setStores(liveList);
@@ -514,7 +597,7 @@ export function SupplierHomeDashboard() {
                       : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200"
                   }`}
                 >
-                  {cut === "전체 품목" ? cut : `${cut} 찾는 매장`}
+                  {cut}
                 </button>
               ))}
             </div>
@@ -588,17 +671,23 @@ export function SupplierHomeDashboard() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              {filteredStores.map((store, idx) => (
+              {filteredStores.map((store) => (
               <div
                 key={store.name}
-                className={`bg-white rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden ${
-                  idx === 0
+                className={`bg-white rounded-2xl transition-all duration-200 flex flex-col justify-between overflow-hidden ${
+                  store.isReceivingQuotes
                     ? "border-2 border-emerald-500 shadow-md ring-2 ring-emerald-500/20"
-                    : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+                    : "border-2 border-rose-500 shadow-md ring-2 ring-rose-500/20"
                 }`}
               >
                 {/* 카드 상단: 매장 기본 타이틀 */}
-                <div className="p-4 border-b border-slate-100 bg-slate-50/50">
+                <div
+                  className={`p-4 border-b ${
+                    store.isReceivingQuotes
+                      ? "border-emerald-100 bg-emerald-50/40"
+                      : "border-rose-100 bg-rose-50/40"
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-1.5">
                     <h3 className="font-black text-slate-900 text-base truncate">{store.name}</h3>
                     {store.isReceivingQuotes ? (
@@ -607,8 +696,9 @@ export function SupplierHomeDashboard() {
                         견적 접수중
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 bg-slate-200 text-slate-600 text-[10px] font-bold rounded-md shrink-0">
-                        마감
+                      <span className="px-2 py-0.5 bg-rose-600 text-white text-[10px] font-black rounded-md shrink-0 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-200" />
+                        견적 미접수
                       </span>
                     )}
                   </div>
@@ -653,20 +743,38 @@ export function SupplierHomeDashboard() {
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       원하는 품목
                     </span>
-                    <ul className="space-y-1 text-[11px] text-slate-700 bg-emerald-50/40 p-2.5 rounded-lg border border-emerald-100 font-medium">
+                    <ul
+                      className={`space-y-1 text-[11px] text-slate-700 p-2.5 rounded-lg border font-medium ${
+                        store.isReceivingQuotes
+                          ? "bg-emerald-50/40 border-emerald-100"
+                          : "bg-rose-50/40 border-rose-100"
+                      }`}
+                    >
                       {store.wantedMeat.map((meat) => (
                         <li key={meat} className="flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"></span>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              store.isReceivingQuotes ? "bg-emerald-600" : "bg-rose-500"
+                            }`}
+                          ></span>
                           <span className="truncate">{meat}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
 
-                  {/* 물량 / 단가 힌트 */}
+                  {/* 물량 / 상태 안내 */}
                   {store.targetPriceHighlight && (
-                    <div className="text-[11px] text-emerald-800 font-bold bg-emerald-50 px-2 py-1 rounded">
-                      목표: {store.targetPriceHighlight}
+                    <div
+                      className={`text-[11px] font-bold px-2 py-1 rounded ${
+                        store.isReceivingQuotes
+                          ? "text-emerald-800 bg-emerald-50"
+                          : "text-rose-700 bg-rose-50 border border-rose-200"
+                      }`}
+                    >
+                      {store.isReceivingQuotes
+                        ? `상태: ${store.targetPriceHighlight}`
+                        : `🔴 ${store.targetPriceHighlight}`}
                     </div>
                   )}
                 </div>
@@ -679,7 +787,7 @@ export function SupplierHomeDashboard() {
                   >
                     <Eye className="w-3.5 h-3.5 text-slate-500" /> 상세 정보 열람
                   </button>
-                  {store.rfqId ? (
+                  {store.isReceivingQuotes && store.rfqId ? (
                     <Link
                       href={`/supplier/rfqs/demo/bid?id=${encodeURIComponent(store.rfqId)}`}
                       className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition"
@@ -688,13 +796,11 @@ export function SupplierHomeDashboard() {
                     </Link>
                   ) : (
                     <button
-                      onClick={() => {
-                        setPitchPrices({});
-                        setPitchModalStore(store);
-                      }}
-                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition cursor-pointer"
+                      type="button"
+                      disabled
+                      className="w-full py-2 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-black flex items-center justify-center gap-1 cursor-not-allowed"
                     >
-                      <Send className="w-3.5 h-3.5" /> 견적 찌르기 (역제안)
+                      🔴 견적 미접수 (요청 대기중)
                     </button>
                   )}
                 </div>
