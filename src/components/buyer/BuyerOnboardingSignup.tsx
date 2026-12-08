@@ -499,6 +499,8 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
       role: "RESTAURANT",
       companyName: restaurantName.trim(),
       businessNumber: bizNumber.trim(),
+      phone: phone.trim(),
+      representative: repName.trim() || restaurantName.trim(),
       address: address.trim() || `${region} ${restaurantName.trim()}`,
       deliveryRegions: [region],
     });
@@ -520,7 +522,7 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
 
     const regResult = registerUser({
       email: email.trim(),
-      password,
+      password: "supabase-auth-managed",
       name: restaurantName.trim(),
       role: "RESTAURANT",
       badge: earnedBadges.length > 0 ? `인증 바이어 (배지 ${earnedBadges.length}개)` : "신규 입점 매장",

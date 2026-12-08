@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
-import { loginUser, getRegisteredUsers } from "@/lib/auth-storage";
+import { loginUser, getRegisteredUsers, UserAccount } from "@/lib/auth-storage";
 import {
   signInWithSupabaseEmail,
   mirrorUserToLocalRegistry,
@@ -140,7 +140,11 @@ export default function LoginPage() {
     }
   };
 
-  const registeredUsers = typeof window !== "undefined" ? getRegisteredUsers() : [];
+  const [registeredUsers, setRegisteredUsers] = useState<UserAccount[]>([]);
+
+  useEffect(() => {
+    setRegisteredUsers(getRegisteredUsers());
+  }, []);
 
   return (
     <div className="min-h-[85vh] flex flex-col justify-center items-center px-4 py-12 bg-gray-50/50">
@@ -206,6 +210,23 @@ export default function LoginPage() {
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{loading ? "Supabase 인증 확인 중..." : "로그인"}</span>
           </button>
+
+          {/* 아이디 찾기 / 비밀번호 찾기 */}
+          <div className="flex items-center justify-center gap-3 pt-0.5 text-xs font-bold text-gray-500">
+            <Link
+              href="/find-account?tab=id"
+              className="hover:text-blue-600 transition-colors"
+            >
+              아이디 찾기
+            </Link>
+            <span className="text-gray-300">|</span>
+            <Link
+              href="/find-account?tab=password"
+              className="hover:text-blue-600 transition-colors"
+            >
+              비밀번호 찾기
+            </Link>
+          </div>
         </form>
 
         {/* 구매자 / 판매자 회원가입 선택 링크 */}
@@ -290,7 +311,11 @@ export default function LoginPage() {
                     type="button"
                     onClick={() => {
                       setEmail(u.email);
-                      setPassword(u.password || "password123");
+                      setPassword(
+                        u.password && u.password !== "supabase-auth-managed"
+                          ? u.password
+                          : ""
+                      );
                     }}
                     className="w-full text-left p-1.5 rounded-lg bg-gray-50 hover:bg-blue-50 text-[10px] text-gray-700 flex items-center justify-between transition-colors border border-gray-100"
                   >

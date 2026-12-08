@@ -170,6 +170,8 @@ export default function SupplierRegisterPage() {
       role: "SUPPLIER",
       companyName: companyName.trim(),
       businessNumber: bizNumber.trim(),
+      phone: phone.trim(),
+      representative: repName.trim() || companyName.trim(),
       address: `${selectedRegions[0] || "서울"} 물류센터`,
       deliveryRegions: selectedRegions,
     });
@@ -181,7 +183,7 @@ export default function SupplierRegisterPage() {
 
     const regResult = registerUser({
       email: email.trim(),
-      password,
+      password: "supabase-auth-managed",
       name: companyName.trim(),
       role: "SUPPLIER",
       badge: selectedCats[0] + " 전문",

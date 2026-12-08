@@ -64,6 +64,16 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       data: { subscription: authSub },
     } = supabase.auth.onAuthStateChange(async (event, authSession) => {
       if (isCancelled) return;
+      if (event === "PASSWORD_RECOVERY") {
+        const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+        if (
+          typeof window !== "undefined" &&
+          !window.location.pathname.includes("/reset-password")
+        ) {
+          window.location.href = `${basePath}/reset-password/`;
+        }
+        return;
+      }
       if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && authSession?.user) {
         const hydrated = await hydrateUserFromSupabaseAuth(authSession.user);
         if (isCancelled) return;

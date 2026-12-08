@@ -58,43 +58,52 @@ export default function AdminInquiriesPage() {
   const [replyText, setReplyText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [inqRes, admRes] = await Promise.all([
-        supabase
-          .from("support_inquiries")
-          .select("*")
-          .order("updated_at", { ascending: false }),
-        supabase
-          .from("admin_alert_recipients")
-          .select("*")
-          .order("created_at", { ascending: true }),
-      ]);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setErrorMsg(null);
+      try {
+        const [inqRes, admRes] = await Promise.all([
+          supabase
+            .from("support_inquiries")
+            .select("*")
+            .order("updated_at", { ascending: false }),
+          supabase
+            .from("admin_alert_recipients")
+            .select("*")
+            .order("created_at", { ascending: true }),
+        ]);
 
-      if (inqRes.data) {
-        const list = inqRes.data as InquiryRow[];
-        setInquiries(list);
-        if (!selectedId && list.length > 0) {
-          setSelectedId(list[0].id);
+        if (inqRes.error) {
+          setErrorMsg(inqRes.error.message || "문의 목록을 불러오지 못했습니다.");
+        } else if (inqRes.data) {
+          const list = inqRes.data as InquiryRow[];
+          setInquiries(list);
+          setSelectedId((prev) => prev || (list.length > 0 ? list[0].id : null));
         }
+        if (admRes.data) {
+          setAdmins(admRes.data as AdminRecipient[]);
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-      if (admRes.data) {
-        setAdmins(admRes.data as AdminRecipient[]);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [supabase, selectedId]);
+    },
+    [supabase]
+  );
 
   const loadMessages = useCallback(
     async (inquiryId: string) => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("support_messages")
         .select("*")
         .eq("inquiry_id", inquiryId)
         .order("created_at", { ascending: true });
+      if (error) {
+        setErrorMsg(error.message || "대화 내역을 불러오지 못했습니다.");
+        return;
+      }
       if (data) setMessages(data as MessageRow[]);
     },
     [supabase]
@@ -102,11 +111,23 @@ export default function AdminInquiriesPage() {
 
   useEffect(() => {
     void loadData();
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void loadData(true);
+      }
+    }, 5000);
+    return () => clearInterval(timer);
   }, [loadData]);
 
   useEffect(() => {
     if (selectedId) {
       void loadMessages(selectedId);
+      const timer = setInterval(() => {
+        if (typeof document === "undefined" || document.visibilityState === "visible") {
+          void loadMessages(selectedId);
+        }
+      }, 5000);
+      return () => clearInterval(timer);
     }
   }, [selectedId, loadMessages]);
 
@@ -116,9 +137,10 @@ export default function AdminInquiriesPage() {
     e.preventDefault();
     if (!selectedInquiry || !replyText.trim()) return;
     setSending(true);
+    setErrorMsg(null);
     try {
       const content = replyText.trim();
-      const { data: inserted } = await supabase
+      const { data: inserted, error: msgErr } = await supabase
         .from("support_messages")
         .insert({
           inquiry_id: selectedInquiry.id,
@@ -131,7 +153,12 @@ export default function AdminInquiriesPage() {
         .select("*")
         .single();
 
-      await supabase
+      if (msgErr || !inserted) {
+        setErrorMsg(msgErr?.message || "답변 저장에 실패했습니다.");
+        return;
+      }
+
+      const { error: updErr } = await supabase
         .from("support_inquiries")
         .update({
           status: "ANSWERED",
@@ -139,11 +166,13 @@ export default function AdminInquiriesPage() {
         })
         .eq("id", selectedInquiry.id);
 
-      if (inserted) {
-        setMessages((prev) => [...prev, inserted as MessageRow]);
+      if (updErr) {
+        setErrorMsg(updErr.message || "문의 상태 업데이트에 실패했습니다.");
       }
+
+      setMessages((prev) => [...prev, inserted as MessageRow]);
       setReplyText("");
-      void loadData();
+      void loadData(true);
     } finally {
       setSending(false);
     }
@@ -182,6 +211,13 @@ export default function AdminInquiriesPage() {
           </button>
         </div>
       </div>
+
+      {/* 오류 안내 배너 */}
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+          {errorMsg}
+        </div>
+      )}
 
       {/* 좌측 목록 + 우측 대화창 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

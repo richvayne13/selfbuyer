@@ -49,9 +49,8 @@ interface AlertDeliveryStatus {
 }
 
 const SIDO_LIST = Object.keys(SIGNUP_REGION_DISTRICTS);
-const SUPPORT_ALERT_ENDPOINT =
-  process.env.NEXT_PUBLIC_SUPPORT_ALERT_API_URL ||
-  "http://localhost:4101/api/support/alert";
+const CONFIGURED_ALERT_ENDPOINT =
+  process.env.NEXT_PUBLIC_SUPPORT_ALERT_API_URL || "";
 
 export function FloatingSupportChat() {
   const { currentUser, isLoggedIn } = useRole();
@@ -72,6 +71,7 @@ export function FloatingSupportChat() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const skipAutoLoadRef = useRef(false);
 
   const selectedRegionLabel = useMemo(
     () => (sido === "기타 전국 지역" ? district : `${sido} ${district}`),
@@ -90,13 +90,18 @@ export function FloatingSupportChat() {
     if (!currentUser?.email) return;
     try {
       setLoadingHistory(true);
-      const { data: inqData } = await supabase
+      const { data: inqData, error: inqErr } = await supabase
         .from("support_inquiries")
         .select("*")
         .eq("user_email", currentUser.email.trim().toLowerCase())
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+
+      if (inqErr) {
+        setErrorMsg("기존 문의 내역을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        return;
+      }
 
       if (inqData) {
         setActiveInquiry(inqData as SupportInquiry);
@@ -112,16 +117,26 @@ export function FloatingSupportChat() {
         if (msgData) {
           setMessages(msgData as SupportMessage[]);
         }
+      } else if (currentUser.role === "RESTAURANT") {
+        setSelectedRole("BUYER");
+      } else if (currentUser.role === "SUPPLIER") {
+        setSelectedRole("SELLER");
       }
     } catch {
       // 초기 진입 시 테이블 조회 실패는 무시
     } finally {
       setLoadingHistory(false);
     }
-  }, [currentUser?.email, supabase]);
+  }, [currentUser?.email, currentUser?.role, supabase]);
 
   useEffect(() => {
-    if (isOpen && isLoggedIn && currentUser?.email && !activeInquiry) {
+    if (
+      isOpen &&
+      isLoggedIn &&
+      currentUser?.email &&
+      !activeInquiry &&
+      !skipAutoLoadRef.current
+    ) {
       void loadExistingInquiry();
     }
   }, [isOpen, isLoggedIn, currentUser?.email, activeInquiry, loadExistingInquiry]);
@@ -129,6 +144,7 @@ export function FloatingSupportChat() {
   // 로그아웃 시 위젯 상태 초기화
   useEffect(() => {
     if (!isLoggedIn) {
+      skipAutoLoadRef.current = false;
       setActiveInquiry(null);
       setMessages([]);
       setSelectedRole(null);
@@ -143,12 +159,20 @@ export function FloatingSupportChat() {
     if (!isOpen || !activeInquiry?.id) return;
     const poll = async () => {
       try {
-        const { data } = await supabase
-          .from("support_messages")
-          .select("*")
-          .eq("inquiry_id", activeInquiry.id)
-          .order("created_at", { ascending: true });
-        if (data) setMessages(data as SupportMessage[]);
+        const [{ data: msgData }, { data: inqData }] = await Promise.all([
+          supabase
+            .from("support_messages")
+            .select("*")
+            .eq("inquiry_id", activeInquiry.id)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("support_inquiries")
+            .select("*")
+            .eq("id", activeInquiry.id)
+            .maybeSingle(),
+        ]);
+        if (msgData) setMessages(msgData as SupportMessage[]);
+        if (inqData) setActiveInquiry(inqData as SupportInquiry);
       } catch {
         // ignore polling error
       }
@@ -158,9 +182,16 @@ export function FloatingSupportChat() {
   }, [isOpen, activeInquiry?.id, supabase]);
 
   const handleResetChat = () => {
+    skipAutoLoadRef.current = true;
     setActiveInquiry(null);
     setMessages([]);
-    setSelectedRole(null);
+    setSelectedRole(
+      currentUser?.role === "SUPPLIER"
+        ? "SELLER"
+        : currentUser?.role === "RESTAURANT"
+          ? "BUYER"
+          : null
+    );
     setRegionConfirmed(false);
     setAlertStatus(null);
     setErrorMsg(null);
@@ -174,11 +205,22 @@ export function FloatingSupportChat() {
     userEmail: string;
     message: string;
   }) => {
+    const endpoint = CONFIGURED_ALERT_ENDPOINT.trim();
+
+    if (!endpoint) {
+      setAlertStatus({
+        networkError:
+          "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
+      });
+      return;
+    }
+
     try {
-      const res = await fetch(SUPPORT_ALERT_ENDPOINT, {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
+        signal: AbortSignal.timeout(3000),
       });
       const data = await res.json().catch(() => null);
       if (data) {
@@ -190,7 +232,9 @@ export function FloatingSupportChat() {
     } catch {
       setAlertStatus({
         networkError:
-          "문의는 Supabase DB에 저장되었습니다. 텔레그램·이메일 실시간 발송은 알림 서버(npm run support:server) 실행 및 키 설정 후 자동 발송됩니다.",
+          currentUser?.role === "ADMIN"
+            ? "문의는 Supabase DB에 저장되었습니다. 텔레그램·이메일 실시간 발송은 알림 서버(npm run support:server) 실행 시 동작합니다."
+            : "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
       });
     }
   };
@@ -229,7 +273,7 @@ export function FloatingSupportChat() {
         inquiry = createdInq as SupportInquiry;
         setActiveInquiry(inquiry);
       } else {
-        await supabase
+        const { error: updErr } = await supabase
           .from("support_inquiries")
           .update({
             status: "OPEN",
@@ -237,6 +281,11 @@ export function FloatingSupportChat() {
             updated_at: new Date().toISOString(),
           })
           .eq("id", inquiry.id);
+
+        if (updErr) {
+          throw new Error(updErr.message || "문의 상태 갱신에 실패했습니다.");
+        }
+        setActiveInquiry({ ...inquiry, status: "OPEN" });
       }
 
       // 2. 메시지 저장 (support_messages)

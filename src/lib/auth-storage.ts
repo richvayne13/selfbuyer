@@ -474,6 +474,24 @@ export function updateMemberBackData(
   return merged;
 }
 
+export function markLocalAccountSupabaseManaged(email: string) {
+  if (typeof window === "undefined" || !email) return;
+  const users = getRegisteredUsers();
+  const normalized = email.trim().toLowerCase();
+  const idx = users.findIndex((u) => u.email.toLowerCase() === normalized);
+  if (idx !== -1) {
+    users[idx] = {
+      ...users[idx],
+      password: "supabase-auth-managed",
+    };
+    try {
+      localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function getActiveSessionMap(): Record<string, ActiveSessionInfo> {
   if (typeof window === "undefined") return {};
   try {
@@ -577,8 +595,14 @@ export function loginUser(
     };
   }
 
-  // 비밀번호 일치 검사 (앞뒤 공백 무시)
+  // 비밀번호 일치 검사 (Supabase Auth 관리 계정은 로컬 폴백 로그인 차단)
   const storedPassword = (target.password || "").trim();
+  if (storedPassword === "supabase-auth-managed") {
+    return {
+      success: false,
+      error: "이메일 또는 비밀번호가 일치하지 않습니다. 비밀번호를 잊으셨다면 '비밀번호 찾기'를 이용해 주세요.",
+    };
+  }
   if (storedPassword && storedPassword !== inputPass) {
     return {
       success: false,

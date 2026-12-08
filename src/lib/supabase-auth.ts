@@ -1,7 +1,16 @@
 "use client";
 
-import { createClient } from "@/lib/supabase/client";
-import { UserAccount, registerUser, getRegisteredUsers } from "@/lib/auth-storage";
+import {
+  createClient,
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+} from "@/lib/supabase/client";
+import {
+  UserAccount,
+  registerUser,
+  getRegisteredUsers,
+  markLocalAccountSupabaseManaged,
+} from "@/lib/auth-storage";
 import { UserRole } from "@/types/database";
 
 export interface SupabaseAuthResult {
@@ -160,6 +169,8 @@ export async function signUpWithSupabaseEmail(params: {
   role: UserRole;
   companyName: string;
   businessNumber?: string;
+  phone?: string;
+  representative?: string;
   address?: string;
   deliveryRegions?: string[];
 }): Promise<{
@@ -178,6 +189,10 @@ export async function signUpWithSupabaseEmail(params: {
       data: {
         role: params.role,
         company_name: params.companyName,
+        business_number: params.businessNumber || "",
+        phone: params.phone || "",
+        representative: params.representative || "",
+        address: params.address || "",
       },
     },
   });
@@ -261,4 +276,155 @@ export function mirrorUserToLocalRegistry(user: UserAccount) {
   } catch {
     // ignore
   }
+}
+
+// =========================================================================
+// 계정 복구 (아이디 찾기 / 비밀번호 찾기·재설정) Edge Function 클라이언트
+// =========================================================================
+
+export interface FindIdMatch {
+  maskedEmail: string;
+  role: "RESTAURANT" | "SUPPLIER";
+  companyName: string;
+  createdAt: string;
+  hasPhoneOnFile: boolean;
+  bridgeToken: string;
+}
+
+export interface FindIdResponse {
+  ok: boolean;
+  matches?: FindIdMatch[];
+  message?: string;
+  error?: string;
+}
+
+export interface RequestPasswordResetResponse {
+  ok: boolean;
+  mode?: "OTP_EMAIL" | "RECOVERY_LINK_EMAIL" | "FALLBACK_VERIFICATION_REQUIRED";
+  smtpLimited?: boolean;
+  maskedEmail?: string;
+  companyName?: string;
+  hasPhoneOnFile?: boolean;
+  expiresInMinutes?: number;
+  reason?: string;
+  error?: string;
+}
+
+export interface VerifyResetResponse {
+  ok: boolean;
+  verifiedToken?: string;
+  maskedEmail?: string;
+  companyName?: string;
+  error?: string;
+}
+
+export interface CompleteResetResponse {
+  ok: boolean;
+  email?: string;
+  maskedEmail?: string;
+  message?: string;
+  error?: string;
+}
+
+async function callAccountRecoveryApi<T>(payload: Record<string, unknown>): Promise<T> {
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    DEFAULT_SUPABASE_PUBLISHABLE_KEY;
+
+  const res = await fetch(`${supabaseUrl}/functions/v1/account-recovery`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${supabaseAnonKey}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({
+    ok: false,
+    error: "서버 응답을 해석할 수 없습니다.",
+  }));
+  return data as T;
+}
+
+export async function findAccountId(params: {
+  role: "ALL" | "RESTAURANT" | "SUPPLIER";
+  companyNameOrRep: string;
+  businessNumber?: string;
+  phone?: string;
+}): Promise<FindIdResponse> {
+  return callAccountRecoveryApi<FindIdResponse>({
+    action: "find-id",
+    ...params,
+  });
+}
+
+export async function requestPasswordReset(params: {
+  email?: string;
+  bridgeToken?: string;
+  redirectTo?: string;
+}): Promise<RequestPasswordResetResponse> {
+  return callAccountRecoveryApi<RequestPasswordResetResponse>({
+    action: "request-password-reset",
+    ...params,
+  });
+}
+
+export async function verifyResetOtp(params: {
+  email?: string;
+  bridgeToken?: string;
+  code: string;
+}): Promise<VerifyResetResponse> {
+  return callAccountRecoveryApi<VerifyResetResponse>({
+    action: "verify-reset-otp",
+    ...params,
+  });
+}
+
+export async function verifyBusinessForPasswordReset(params: {
+  email?: string;
+  bridgeToken?: string;
+  companyName: string;
+  businessNumber: string;
+  phone?: string;
+}): Promise<VerifyResetResponse> {
+  return callAccountRecoveryApi<VerifyResetResponse>({
+    action: "verify-business-for-reset",
+    ...params,
+  });
+}
+
+export async function completePasswordResetWithToken(params: {
+  verifiedToken: string;
+  newPassword: string;
+}): Promise<CompleteResetResponse> {
+  const res = await callAccountRecoveryApi<CompleteResetResponse>({
+    action: "complete-password-reset",
+    ...params,
+  });
+  if (res.ok && res.email) {
+    markLocalAccountSupabaseManaged(res.email);
+  }
+  return res;
+}
+
+export async function updatePasswordWithRecoverySession(
+  newPassword: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+  if (error) {
+    return { ok: false, error: mapSupabaseAuthError(error.message) };
+  }
+  const email = data.user?.email || undefined;
+  if (email) {
+    markLocalAccountSupabaseManaged(email);
+  }
+  return { ok: true, email };
 }
