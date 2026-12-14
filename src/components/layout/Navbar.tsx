@@ -202,13 +202,30 @@ export function Navbar() {
                 </span>
               </button>
 
-              {/* 5. 시범체험 */}
+              {/* 5. BUYER 체험해보기 */}
               <Link
                 href="/pilot"
-                className="transition-colors hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200/80 text-xs whitespace-nowrap shrink-0"
+                className={`flex flex-col items-center justify-center leading-none px-3 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 border ${
+                  pathname?.startsWith("/pilot")
+                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-600/20"
+                    : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/80"
+                }`}
               >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span>시범체험 (Pilot)</span>
+                <span className="flex items-center gap-1 text-[14px] font-extrabold tracking-tight leading-tight">
+                  <Sparkles
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      pathname?.startsWith("/pilot") ? "text-indigo-100" : "text-indigo-600"
+                    }`}
+                  />
+                  <span>BUYER</span>
+                </span>
+                <span
+                  className={`mt-0.5 text-[10px] font-semibold leading-tight whitespace-nowrap ${
+                    pathname?.startsWith("/pilot") ? "text-indigo-100" : "text-indigo-600"
+                  }`}
+                >
+                  체험해보기
+                </span>
               </Link>
             </nav>
           </div>
@@ -394,7 +411,7 @@ export function Navbar() {
               >
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-indigo-600" />
-                  <span>시범 사이트 체험 (Pilot)</span>
+                  <span>BUYER 체험해보기</span>
                 </span>
                 <span className="text-xs text-indigo-500 font-normal">구매업무 경감</span>
               </Link>
