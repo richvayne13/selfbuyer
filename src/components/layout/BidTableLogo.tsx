@@ -4,6 +4,7 @@ import Link from "next/link";
 interface BidTableLogoProps {
   size?: "sm" | "md" | "lg";
   showText?: boolean;
+  compactTaglineOnXl?: boolean;
   className?: string;
 }
 
@@ -85,20 +86,25 @@ export function BidTableLogoIcon({ size = "md", className = "" }: { size?: "sm" 
 
 export default function BidTableLogo({
   showText = true,
+  compactTaglineOnXl = false,
   className = "",
 }: BidTableLogoProps) {
+  const taglineVisibility = compactTaglineOnXl
+    ? "hidden sm:inline xl:hidden min-[1400px]:inline"
+    : "hidden sm:inline";
+
   return (
     <Link
       href="/"
-      className={`inline-flex items-baseline gap-2.5 group select-none whitespace-nowrap transition-transform active:scale-95 ${className}`}
+      className={`inline-flex items-baseline gap-2.5 group select-none whitespace-nowrap shrink-0 transition-transform active:scale-95 ${className}`}
     >
       {showText && (
         <>
           <span className="font-black tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors text-xl sm:text-2xl font-sans">
             selfbuyer
           </span>
-          <span className="hidden sm:inline text-slate-300 font-light">|</span>
-          <span className="hidden sm:inline text-xs sm:text-[13px] text-slate-500 font-bold tracking-tight">
+          <span className={`${taglineVisibility} text-slate-300 font-light`}>|</span>
+          <span className={`${taglineVisibility} text-xs sm:text-[13px] text-slate-500 font-bold tracking-tight`}>
             거래처 발굴부터, 견적 비교까지
           </span>
         </>

@@ -236,26 +236,59 @@ export default function AdminMembersPage() {
     }
   };
 
-  // 회원 데이터 로딩 (로컬 신규 가입 백데이터 + Supabase 데이터 병합)
+  // 주소 문자열에서 권역(시/도 + 구/군) 추출
+  const extractRegionFromAddress = (addr?: string | null): string => {
+    if (!addr) return "서울";
+    const cleaned = addr.replace(/^\(\d{5}\)\s*/, "").trim();
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0]} ${parts[1]}`;
+    return parts[0] || "서울";
+  };
+
+  // 회원 데이터 로딩 (Supabase members_registry + 누락된 profiles + 로컬 신규 가입 백데이터 병합)
   const loadMembers = async () => {
     setLoading(true);
     const localList = getMembersRegistry();
     try {
-      const { data, error } = await supabase
-        .from("members_registry")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const [registryRes, profilesRes] = await Promise.all([
+        supabase
+          .from("members_registry")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("profiles")
+          .select("id, role, company_name, business_number, address, delivery_regions, trust_score, is_admin_managed, created_at")
+          .in("role", ["RESTAURANT", "SUPPLIER"])
+          .order("created_at", { ascending: false }),
+      ]);
 
-      if (error || !data || data.length === 0) {
+      const remoteRows = (!registryRes.error && registryRes.data ? registryRes.data : []) as MemberRecord[];
+      const profileRows = (!profilesRes.error && profilesRes.data ? profilesRes.data : []) as Array<{
+        id: string;
+        role: "RESTAURANT" | "SUPPLIER";
+        company_name?: string | null;
+        business_number?: string | null;
+        address?: string | null;
+        delivery_regions?: string[] | null;
+        trust_score?: number | null;
+        is_admin_managed?: boolean | null;
+        created_at?: string | null;
+      }>;
+
+      if (remoteRows.length === 0 && profileRows.length === 0) {
         setMembers(localList);
       } else {
-        // 로컬에 새로 가입·갱신된 백데이터가 누락되지 않도록 이메일 기준 병합
         const map = new Map<string, MemberRecord>();
-        (data as MemberRecord[]).forEach((row) => {
-          map.set(row.email.toLowerCase(), row);
+        const seenIds = new Set<string>();
+
+        remoteRows.forEach((row) => {
+          const key = (row.email || row.id).toLowerCase();
+          map.set(key, row);
+          if (row.id) seenIds.add(row.id);
         });
+
         localList.forEach((localRow) => {
-          const key = localRow.email.toLowerCase();
+          const key = (localRow.email || localRow.id).toLowerCase();
           const remote = map.get(key);
           if (!remote) {
             map.set(key, localRow);
@@ -265,7 +298,33 @@ export default function AdminMembersPage() {
               ...localRow,
             });
           }
+          if (localRow.id) seenIds.add(localRow.id);
         });
+
+        // members_registry에 누락된 실제 가입 profiles(예: yuji gyepsal 등)도 빠짐없이 병합 노출
+        profileRows.forEach((p) => {
+          if (p.is_admin_managed) return;
+          if (seenIds.has(p.id)) return;
+          const regions = Array.isArray(p.delivery_regions) ? p.delivery_regions : [];
+          const syntheticKey = `profile-${p.id.toLowerCase()}`;
+          map.set(syntheticKey, {
+            id: p.id,
+            role: p.role,
+            email: `미동기화 계정 (${p.id.slice(0, 8)})`,
+            company_name: p.company_name || "신규 가입 회원",
+            representative: p.company_name || "-",
+            business_number: p.business_number || "",
+            phone: "",
+            address: p.address || "",
+            region: regions[0] || extractRegionFromAddress(p.address),
+            delivery_regions: regions,
+            trust_score: Number(p.trust_score ?? 100),
+            status: "ACTIVE",
+            created_at: p.created_at || new Date().toISOString(),
+          });
+          seenIds.add(p.id);
+        });
+
         const merged = Array.from(map.values()).sort((a, b) =>
           (b.created_at || "").localeCompare(a.created_at || "")
         );

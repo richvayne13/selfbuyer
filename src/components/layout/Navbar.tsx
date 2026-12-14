@@ -58,6 +58,8 @@ export function Navbar() {
           setCurrentView("buyer");
         } else if (pathname === "/supplier") {
           setCurrentView("supplier");
+        } else if (pathname?.startsWith("/why")) {
+          setCurrentView("why");
         } else if (pathname === "/") {
           const params = new URLSearchParams(window.location.search);
           const v = params.get("view");
@@ -96,20 +98,20 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-gray-100 transition-all">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-20">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-3 h-16 sm:h-20">
           
           {/* Logo & Main Nav Links */}
-          <div className="flex items-center space-x-6 sm:space-x-10">
-            <BidTableLogo size="md" />
+          <div className="flex items-center gap-4 2xl:gap-6 min-w-0">
+            <BidTableLogo size="md" compactTaglineOnXl />
 
-            {/* Desktop Navigation: 서비스소개 / BUYER / SUPPLIER */}
-            <nav className="hidden xl:flex items-center space-x-4 text-[15px] font-semibold whitespace-nowrap">
+            {/* Desktop Navigation: 서비스소개 / 왜 셀프바이어야만 하는가 / BUYER / SUPPLIER / 시범체험 */}
+            <nav className="hidden xl:flex items-center gap-1.5 2xl:gap-2 text-[14px] font-semibold whitespace-nowrap">
               {/* 1. 서비스소개 */}
               <button
                 type="button"
                 onClick={() => handleNavMode("service")}
-                className={`px-3 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-2 rounded-xl transition-all text-[14px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   currentView === "service"
                     ? "bg-gray-100 text-gray-950 shadow-xs"
                     : "text-gray-600 hover:text-gray-950 hover:bg-gray-50"
@@ -118,7 +120,19 @@ export function Navbar() {
                 서비스소개
               </button>
 
-              {/* 2. BUYER (이전 구매자 메인페이지) */}
+              {/* 2. 왜 셀프바이어야만 하는가 (웹툰 스토리 분리 카테고리) */}
+              <Link
+                href="/why"
+                className={`px-2.5 py-2 rounded-xl transition-all text-[14px] font-bold whitespace-nowrap shrink-0 ${
+                  currentView === "why"
+                    ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200 shadow-xs"
+                    : "text-gray-700 hover:text-blue-600 hover:bg-blue-50/70"
+                }`}
+              >
+                왜 셀프바이어야만 하는가
+              </Link>
+
+              {/* 3. BUYER (2단 스택: 상단 BUYER / 하단 매장 사장님) */}
               <button
                 type="button"
                 disabled={isBuyerLocked}
@@ -128,30 +142,32 @@ export function Navbar() {
                     ? "공급·유통사 계정으로 로그인 중에는 구매자 메뉴를 사용할 수 없습니다."
                     : "BUYER 매장 사장님 화면"
                 }
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 ${
+                className={`flex flex-col items-center justify-center leading-none px-3 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 ${
                   isBuyerLocked
                     ? "opacity-40 cursor-not-allowed text-gray-400 bg-gray-100"
                     : currentView === "buyer"
                     ? "bg-blue-600 text-white shadow-sm ring-2 ring-blue-600/20 cursor-pointer"
-                    : "text-gray-700 hover:text-blue-600 hover:bg-blue-50/80 cursor-pointer"
+                    : "text-gray-800 hover:text-blue-600 hover:bg-blue-50/80 cursor-pointer"
                 }`}
               >
-                {isBuyerLocked && <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
-                <span>BUYER</span>
+                <span className="flex items-center gap-1 text-[14px] font-extrabold tracking-tight leading-tight">
+                  {isBuyerLocked && <Lock className="w-3 h-3 text-gray-400 shrink-0" />}
+                  <span>BUYER</span>
+                </span>
                 <span
-                  className={`text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${
+                  className={`mt-0.5 text-[10px] font-semibold leading-tight whitespace-nowrap ${
                     isBuyerLocked
-                      ? "bg-gray-200 text-gray-500"
+                      ? "text-gray-500"
                       : currentView === "buyer"
-                      ? "bg-white/20 text-white"
-                      : "bg-blue-50 text-blue-600 border border-blue-200"
+                      ? "text-blue-100"
+                      : "text-blue-600"
                   }`}
                 >
                   매장 사장님
                 </span>
               </button>
 
-              {/* 3. SUPPLIER (이전 판매자 메인페이지) */}
+              {/* 4. SUPPLIER (2단 스택: 상단 SUPPLIER / 하단 공급·유통사) */}
               <button
                 type="button"
                 disabled={isSupplierLocked}
@@ -161,33 +177,35 @@ export function Navbar() {
                     ? "구매자 계정으로 로그인 중에는 공급·유통사 메뉴를 사용할 수 없습니다."
                     : "SUPPLIER 공급·유통사 화면"
                 }
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-[15px] font-bold whitespace-nowrap shrink-0 ${
+                className={`flex flex-col items-center justify-center leading-none px-3 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 ${
                   isSupplierLocked
                     ? "opacity-40 cursor-not-allowed text-gray-400 bg-gray-100"
                     : currentView === "supplier"
                     ? "bg-[#272a2e] text-white shadow-sm ring-2 ring-gray-900/20 cursor-pointer"
-                    : "text-gray-700 hover:text-gray-950 hover:bg-gray-100 cursor-pointer"
+                    : "text-gray-800 hover:text-gray-950 hover:bg-gray-100 cursor-pointer"
                 }`}
               >
-                {isSupplierLocked && <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
-                <span>SUPPLIER</span>
+                <span className="flex items-center gap-1 text-[14px] font-extrabold tracking-tight leading-tight">
+                  {isSupplierLocked && <Lock className="w-3 h-3 text-gray-400 shrink-0" />}
+                  <span>SUPPLIER</span>
+                </span>
                 <span
-                  className={`text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${
+                  className={`mt-0.5 text-[10px] font-semibold leading-tight whitespace-nowrap ${
                     isSupplierLocked
-                      ? "bg-gray-200 text-gray-500"
+                      ? "text-gray-500"
                       : currentView === "supplier"
-                      ? "bg-white/20 text-emerald-300"
-                      : "bg-zinc-100 text-zinc-700 border border-zinc-200"
+                      ? "text-emerald-300"
+                      : "text-zinc-500"
                   }`}
                 >
                   공급·유통사
                 </span>
               </button>
 
-              {/* 4. 시범체험 */}
+              {/* 5. 시범체험 */}
               <Link
                 href="/pilot"
-                className="transition-colors hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1 px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-xs whitespace-nowrap shrink-0"
+                className="transition-colors hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200/80 text-xs whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>시범체험 (Pilot)</span>
@@ -202,7 +220,7 @@ export function Navbar() {
                 {currentUser.role === "ADMIN" && (
                   <Link
                     href="/admin/members"
-                    className="hidden lg:inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all shadow-xs shrink-0 whitespace-nowrap"
+                    className="hidden lg:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all shadow-xs shrink-0 whitespace-nowrap"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>회원명부 엑셀</span>
@@ -221,11 +239,11 @@ export function Navbar() {
                 )}
                 <Link
                   href="/mypage"
-                  title="마이페이지"
+                  title={`마이페이지 · ${currentUser.name}`}
                   className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-800 text-xs sm:text-sm font-bold transition-all shrink-0 whitespace-nowrap"
                 >
                   <User className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span className="whitespace-nowrap">{currentUser.name}</span>
+                  <span className="whitespace-nowrap max-w-[120px] 2xl:max-w-[170px] truncate">{currentUser.name}</span>
                 </Link>
 
                 {/* 종 아이콘 알림 (프로필 아이콘 바로 우측) */}
@@ -295,6 +313,21 @@ export function Navbar() {
               >
                 서비스소개
               </button>
+
+              <Link
+                href="/why"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`w-full text-left px-3 py-2.5 rounded-xl font-bold text-sm flex items-center justify-between transition-all ${
+                  currentView === "why"
+                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                    : "text-gray-700 hover:bg-blue-50 hover:text-blue-600"
+                }`}
+              >
+                <span>왜 셀프바이어야만 하는가</span>
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-600">
+                  웹툰 스토리
+                </span>
+              </Link>
 
               <button
                 type="button"

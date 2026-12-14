@@ -173,6 +173,8 @@ export default function SupplierRegisterPage() {
       phone: phone.trim(),
       representative: repName.trim() || companyName.trim(),
       address: `${selectedRegions[0] || "서울"} 물류센터`,
+      region: selectedRegions[0] || "서울",
+      supplyCategories: selectedCats,
       deliveryRegions: selectedRegions,
     });
 
@@ -212,8 +214,9 @@ export default function SupplierRegisterPage() {
       const supabase = createClient();
       await supabase.from("members_registry").upsert(
         {
+          ...(sbSignup.authUserId ? { id: sbSignup.authUserId } : {}),
           role: "SUPPLIER",
-          email: regResult.user.email,
+          email: regResult.user.email.trim().toLowerCase(),
           company_name: regResult.user.name,
           representative: regResult.user.representative,
           business_number: regResult.user.businessNumber,

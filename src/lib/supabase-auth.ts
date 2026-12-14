@@ -172,6 +172,10 @@ export async function signUpWithSupabaseEmail(params: {
   phone?: string;
   representative?: string;
   address?: string;
+  region?: string;
+  cuisineCategory?: string;
+  monthlySpend?: string;
+  supplyCategories?: string[];
   deliveryRegions?: string[];
 }): Promise<{
   success: boolean;
@@ -193,6 +197,11 @@ export async function signUpWithSupabaseEmail(params: {
         phone: params.phone || "",
         representative: params.representative || "",
         address: params.address || "",
+        region: params.region || params.deliveryRegions?.[0] || "",
+        cuisine_category: params.cuisineCategory || "",
+        monthly_spend: params.monthlySpend || "",
+        supply_categories: params.supplyCategories || [],
+        delivery_regions: params.deliveryRegions || [],
       },
     },
   });

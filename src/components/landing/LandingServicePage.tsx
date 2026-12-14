@@ -2,28 +2,15 @@
 
 import React from "react";
 import Link from "next/link";
-import { useRole } from "@/contexts/RoleContext";
 import heroIllustration from "@/assets/selfbuyer-hero-illustration.jpg";
 import { ServiceOverviewCarousel } from "@/components/landing/ServiceOverviewCarousel";
-import { WebtoonStoryCarousel } from "@/components/landing/WebtoonStoryCarousel";
-import {
-  ArrowRight,
-  Sparkles,
-  Store,
-  Truck,
-  ShieldCheck,
-  CheckCircle2,
-  Lock,
-} from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 interface LandingServicePageProps {
   onSwitchView?: (view: "service" | "buyer" | "supplier") => void;
 }
 
 export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
-  const { currentUser } = useRole();
-  const isBuyerLocked = currentUser?.role === "SUPPLIER";
-  const isSupplierLocked = currentUser?.role === "RESTAURANT";
   return (
     <div className="w-full flex flex-col min-h-screen bg-white overflow-hidden">
       {/* =========================================================================
@@ -60,47 +47,8 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             {" "}품목만 등록하면 셀프바이어가 가장 투명하고 합리적인 직거래를 연결합니다.
           </p>
 
-          <div className="pt-6 sm:pt-8 flex flex-wrap items-center justify-center gap-4">
-            {isBuyerLocked ? (
-              <button
-                type="button"
-                disabled
-                title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
-                className="px-8 py-4 rounded-2xl bg-gray-200 text-gray-500 font-bold text-base sm:text-lg flex items-center space-x-2 whitespace-nowrap shrink-0 opacity-60 cursor-not-allowed"
-              >
-                <Lock className="w-5 h-5" />
-                <span>BUYER 메인 비활성화</span>
-              </button>
-            ) : onSwitchView ? (
-              <button
-                type="button"
-                onClick={() => onSwitchView("buyer")}
-                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>BUYER 메인으로 시작하기</span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            ) : (
-              <Link
-                href="/buyer"
-                className="px-8 py-4 rounded-2xl bg-gray-950 hover:bg-black text-white font-bold text-base sm:text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
-              >
-                <span>BUYER 메인으로 시작하기</span>
-                <ArrowRight className="w-5 h-5" />
-              </Link>
-            )}
-
-            <Link
-              href="/pilot"
-              className="px-8 py-4 rounded-2xl bg-white hover:bg-gray-50 text-blue-600 border-2 border-blue-600 font-bold text-base sm:text-lg shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-5 h-5 text-blue-600" />
-              <span>시범 사이트에서 즉시 체험하기</span>
-            </Link>
-          </div>
-
           {/* 셀프바이어 프로젝트 컨셉 일러스트 (도매 물류 허브 ↔ 외식 매장 콜드체인 직거래 연결) */}
-          <div className="pt-8 sm:pt-12 max-w-4xl mx-auto">
+          <div className="pt-4 sm:pt-8 max-w-4xl mx-auto">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={heroIllustration.src}
@@ -112,146 +60,7 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
       </section>
 
       {/* =========================================================================
-          SECTION 2. 좌우 50:50 분리 Hero (BUYER 화이트 vs SUPPLIER 블랙)
-         ========================================================================= */}
-      <section id="split-hero" className="w-full border-b border-gray-200">
-        <div className="grid grid-cols-1 lg:grid-cols-2 min-h-[calc(100vh-5rem)]">
-          {/* ----------------- 좌측: BUYER (외식업 사장님 · 화이트 톤) ----------------- */}
-          <div
-            id="buyer"
-            className="flex flex-col justify-between p-8 sm:p-12 lg:p-16 xl:p-20 bg-white text-gray-900 border-b lg:border-b-0 lg:border-r border-gray-200"
-          >
-            <div className="space-y-8">
-              {/* 상단 뱃지 & 서브타이틀 & 메인 헤드라인 */}
-              <div className="space-y-4">
-                <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 font-extrabold text-xs tracking-wider uppercase border border-blue-200">
-                  <Store className="w-4 h-4 text-blue-600" />
-                  <span>BUYER (외식업 사장님)</span>
-                </div>
-
-                <h2 className="text-2xl sm:text-3xl xl:text-4xl font-black text-gray-950 leading-snug tracking-tight break-keep">
-                  구매할 품목 정보만 기재하면<br className="hidden sm:inline" />
-                  {" "}<span className="text-blue-600">여러 SUPPLIER</span>로부터 견적을 받고<br className="hidden sm:inline" />
-                  {" "}가장 합리적인 거래처 선정까지,
-                </h2>
-              </div>
-
-              {/* 페인포인트 1~4번 웹툰 카드 자동 슬라이드 */}
-              <WebtoonStoryCarousel variant="buyer" />
-            </div>
-
-            {/* 좌측 하단 액션 버튼 그룹 */}
-            <div className="pt-8 sm:pt-10 flex flex-col sm:flex-row gap-3">
-              {isBuyerLocked ? (
-                <button
-                  type="button"
-                  disabled
-                  title="공급·유통사 계정으로 로그인 중에는 BUYER 메뉴를 사용할 수 없습니다."
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-gray-200 text-gray-500 font-bold text-sm sm:text-base opacity-60 cursor-not-allowed whitespace-nowrap shrink-0"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>BUYER 모드 비활성화 (공급사 로그인 중)</span>
-                </button>
-              ) : onSwitchView ? (
-                <button
-                  type="button"
-                  onClick={() => onSwitchView("buyer")}
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 transition-all hover:scale-[1.02] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>BUYER 메인 화면으로 이동</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <Link
-                  href="/buyer"
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 transition-all hover:scale-[1.02] whitespace-nowrap shrink-0"
-                >
-                  <span>BUYER 메인 화면으로 이동</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              )}
-
-              {!isBuyerLocked && (
-                <Link
-                  href="/rfq/new"
-                  className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-sm sm:text-base transition-all whitespace-nowrap shrink-0"
-                >
-                  <span>품목 등록하고 무료 견적 받기</span>
-                </Link>
-              )}
-            </div>
-          </div>
-
-          {/* ----------------- 우측: SUPPLIER (납품·유통업체 · 다크 톤) ----------------- */}
-          <div
-            id="supplier"
-            className="flex flex-col justify-between p-8 sm:p-12 lg:p-16 xl:p-20 bg-[#272a2e] text-white"
-          >
-            <div className="space-y-8">
-              {/* 상단 뱃지 & 서브타이틀 & 메인 헤드라인 */}
-              <div className="space-y-4">
-                <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-white/10 text-zinc-200 font-extrabold text-xs tracking-wider uppercase border border-white/20 backdrop-blur-sm">
-                  <Truck className="w-4 h-4 text-emerald-400" />
-                  <span>SUPPLIER (납품·유통업체)</span>
-                </div>
-
-                <h2 className="text-2xl sm:text-3xl xl:text-4xl font-black text-white leading-snug tracking-tight break-keep">
-                  권역별, 업태별 사장님을 한 눈에 확인하고,<br className="hidden sm:inline" />
-                  {" "}별도의 미팅없이 견적시 필요한 정보를 열람,<br className="hidden sm:inline" />
-                  {" "}<span className="text-emerald-400">자신있는 단가제시</span>로 새로운 거래처 발굴까지
-                </h2>
-              </div>
-
-              {/* 페인포인트 1~4번 웹툰 카드 자동 슬라이드 */}
-              <WebtoonStoryCarousel variant="supplier" />
-            </div>
-
-            {/* 우측 하단 액션 버튼 그룹 */}
-            <div className="pt-8 sm:pt-10 flex flex-col sm:flex-row gap-3">
-              {isSupplierLocked ? (
-                <button
-                  type="button"
-                  disabled
-                  title="구매자 계정으로 로그인 중에는 SUPPLIER 메뉴를 사용할 수 없습니다."
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-zinc-700 text-zinc-400 font-bold text-sm sm:text-base opacity-60 cursor-not-allowed whitespace-nowrap shrink-0"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>SUPPLIER 모드 비활성화 (구매자 로그인 중)</span>
-                </button>
-              ) : onSwitchView ? (
-                <button
-                  type="button"
-                  onClick={() => onSwitchView("supplier")}
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-sm sm:text-base shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>SUPPLIER 메인 화면으로 이동</span>
-                  <ArrowRight className="w-4 h-4 text-zinc-950" />
-                </button>
-              ) : (
-                <Link
-                  href="/supplier"
-                  className="inline-flex items-center justify-center space-x-2 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-sm sm:text-base shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02] whitespace-nowrap shrink-0"
-                >
-                  <span>SUPPLIER 메인 화면으로 이동</span>
-                  <ArrowRight className="w-4 h-4 text-zinc-950" />
-                </Link>
-              )}
-
-              {!isSupplierLocked && (
-                <Link
-                  href="/supplier/rfqs"
-                  className="inline-flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm sm:text-base transition-all border border-white/10 whitespace-nowrap shrink-0"
-                >
-                  <span>외식 매장 견적 공고함 열람</span>
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 3. 서비스 소개 (상단 메뉴의 "서비스소개" 클릭 시 바로 연결)
+          SECTION 2. 서비스 소개 (상단 메뉴의 "서비스소개" 클릭 시 바로 연결)
          ========================================================================= */}
       <section id="service" className="w-full py-20 sm:py-28 px-6 sm:px-12 lg:px-20 bg-white">
         <div className="max-w-6xl mx-auto space-y-16">

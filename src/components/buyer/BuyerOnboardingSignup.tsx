@@ -502,6 +502,9 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
       phone: phone.trim(),
       representative: repName.trim() || restaurantName.trim(),
       address: address.trim() || `${region} ${restaurantName.trim()}`,
+      region,
+      cuisineCategory: cuisine,
+      monthlySpend,
       deliveryRegions: [region],
     });
 
@@ -565,8 +568,9 @@ export function BuyerOnboardingSignup({ onCompleteToDashboard }: BuyerOnboarding
     try {
       await supabase.from("members_registry").upsert(
         {
+          ...(sbSignup.authUserId ? { id: sbSignup.authUserId } : {}),
           role: "RESTAURANT",
-          email: regResult.user.email,
+          email: regResult.user.email.trim().toLowerCase(),
           company_name: regResult.user.name,
           representative: regResult.user.representative,
           business_number: regResult.user.businessNumber,
