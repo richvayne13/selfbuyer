@@ -38,16 +38,21 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             <span>셀프바이어의 약속</span>
           </div>
 
-          <div className="space-y-4 sm:space-y-5 max-w-5xl mx-auto">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-[42px] font-black text-gray-950 tracking-tight leading-[1.35] break-keep">
+          <div className="space-y-2.5 sm:space-y-3.5 max-w-5xl mx-auto">
+            <h1 className="text-xl sm:text-3xl md:text-4xl lg:text-[42px] font-black text-gray-950 tracking-tight leading-snug md:whitespace-nowrap break-keep">
               &ldquo;채용부터 서빙, 마감까지 1인 10역 하시는 사장님.
             </h1>
-            <p className="text-xl sm:text-3xl md:text-4xl lg:text-[40px] font-extrabold text-gray-800 tracking-tight leading-[1.45] break-keep">
-              그 많고 많은 업무 중{" "}
-              <span className="text-blue-600 font-black">&lsquo;구매 업무&rsquo;만은</span>
-              <br className="hidden sm:inline" />{" "}
-              저희가 완벽하게 해결해 드릴게요.&rdquo;
-            </p>
+            <div className="space-y-1.5 sm:space-y-2.5 pt-1 sm:pt-2">
+              <p className="text-xl sm:text-3xl md:text-4xl lg:text-[40px] font-extrabold text-gray-800 tracking-tight leading-snug break-keep">
+                그 많고 많은 업무 중
+              </p>
+              <p className="text-2xl sm:text-4xl md:text-5xl lg:text-[52px] font-black text-blue-600 tracking-tight leading-snug break-keep">
+                &lsquo;구매 업무&rsquo;만은
+              </p>
+              <p className="text-xl sm:text-3xl md:text-4xl lg:text-[40px] font-extrabold text-gray-900 tracking-tight leading-snug break-keep">
+                저희가 완벽하게 해결해 드릴게요.&rdquo;
+              </p>
+            </div>
           </div>
 
           <p className="text-sm sm:text-lg text-gray-500 font-medium max-w-2xl mx-auto leading-relaxed pt-2 break-keep">
