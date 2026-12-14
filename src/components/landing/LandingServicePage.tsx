@@ -262,9 +262,6 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             <h3 className="text-2xl sm:text-4xl font-extrabold text-gray-900 tracking-tight">
               셀프바이어는 어떻게 사장님의 부담을 줄일까요?
             </h3>
-            <p className="text-sm sm:text-base text-gray-500 max-w-xl mx-auto break-keep">
-              미팅과 영업 비용을 없애고, 바이어와 서플라이어를 투명하게 직결하는 3단계 프로세스
-            </p>
           </div>
 
           {/* 상단 대형 비주얼 프리뷰 카드 + 좌우 화살표 슬라이드 + 하단 1·2·3 컴팩트 줄글 스텝 */}
