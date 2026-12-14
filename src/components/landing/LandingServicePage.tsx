@@ -38,11 +38,11 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             <span>셀프바이어의 약속</span>
           </div>
 
-          <div className="space-y-3 sm:space-y-5 max-w-4xl mx-auto">
-            <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-gray-950 tracking-tight leading-snug break-keep">
+          <div className="space-y-4 sm:space-y-5 max-w-5xl mx-auto">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-[42px] font-black text-gray-950 tracking-tight leading-[1.35] break-keep">
               &ldquo;채용부터 서빙, 마감까지 1인 10역 하시는 사장님.
             </h1>
-            <p className="text-xl sm:text-3xl md:text-4xl lg:text-[42px] font-extrabold text-gray-800 tracking-tight leading-snug break-keep">
+            <p className="text-xl sm:text-3xl md:text-4xl lg:text-[40px] font-extrabold text-gray-800 tracking-tight leading-[1.45] break-keep">
               그 많고 많은 업무 중{" "}
               <span className="text-blue-600 font-black">&lsquo;구매 업무&rsquo;만은</span>
               <br className="hidden sm:inline" />{" "}
