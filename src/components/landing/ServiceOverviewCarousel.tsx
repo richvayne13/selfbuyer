@@ -46,10 +46,85 @@ export function ServiceOverviewCarousel() {
     setActiveIndex((prev) => (prev === STEPS.length - 1 ? 0 : prev + 1));
   };
 
+  const currentStep = STEPS[activeIndex];
+  const stepTheme =
+    currentStep.accent === "blue"
+      ? {
+          card: "border-blue-500 bg-white bg-gradient-to-br from-blue-50 via-white to-sky-50 ring-4 ring-blue-500/15 shadow-blue-500/15",
+          badge: "bg-blue-600 text-white shadow-md shadow-blue-600/30",
+          label: "text-blue-600 bg-blue-100 border-blue-200",
+          dotActive: "bg-blue-600 w-7",
+        }
+      : currentStep.accent === "emerald"
+        ? {
+            card: "border-emerald-500 bg-white bg-gradient-to-br from-emerald-50 via-white to-teal-50 ring-4 ring-emerald-500/15 shadow-emerald-500/15",
+            badge: "bg-emerald-600 text-white shadow-md shadow-emerald-600/30",
+            label: "text-emerald-700 bg-emerald-100 border-emerald-200",
+            dotActive: "bg-emerald-600 w-7",
+          }
+        : {
+            card: "border-indigo-500 bg-white bg-gradient-to-br from-indigo-50 via-white to-violet-50 ring-4 ring-indigo-500/15 shadow-indigo-500/15",
+            badge: "bg-indigo-600 text-white shadow-md shadow-indigo-600/30",
+            label: "text-indigo-700 bg-indigo-100 border-indigo-200",
+            dotActive: "bg-indigo-600 w-7",
+          };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* =========================================================================
-          상단 큰 비주얼 쇼케이스 카드 (실제 화면 프리뷰 + 좌우 화살표 슬라이드)
+          상단 2배 확대 강조 스텝 카드 (그림 위에 크게 띄워 표시 · 화살표 전환 연동)
+         ========================================================================= */}
+      <div className="relative z-20 max-w-3xl mx-auto px-2 sm:px-4 -mb-7 sm:-mb-8">
+        <div
+          key={currentStep.num}
+          className={`rounded-3xl border-2 px-6 py-6 sm:px-9 sm:py-8 min-h-[152px] sm:min-h-[176px] shadow-2xl transition-all flex flex-col justify-center animate-in fade-in slide-in-from-bottom-2 duration-200 ${stepTheme.card}`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
+            <div
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center font-black text-xl sm:text-2xl shrink-0 ${stepTheme.badge}`}
+            >
+              {currentStep.num}
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-2 text-left">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-black tracking-wider uppercase ${stepTheme.label}`}
+                >
+                  STEP {currentStep.num} / 0{STEPS.length}
+                </span>
+
+                {/* 미니 스텝 인디케이터 (클릭으로도 전환 가능) */}
+                <div className="flex items-center gap-1.5">
+                  {STEPS.map((s, idx) => (
+                    <button
+                      key={s.num}
+                      type="button"
+                      onClick={() => setActiveIndex(idx)}
+                      aria-label={`STEP ${s.num} ${s.title}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        activeIndex === idx
+                          ? stepTheme.dotActive
+                          : "w-2 bg-slate-300 hover:bg-slate-400"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <h4 className="text-xl sm:text-2xl md:text-[26px] font-black text-slate-950 tracking-tight leading-snug break-keep">
+                {currentStep.title}
+              </h4>
+              <p className="text-sm sm:text-base text-slate-600 font-semibold leading-relaxed break-keep">
+                {currentStep.desc}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          큰 비주얼 쇼케이스 카드 (실제 화면 프리뷰 + 좌우 화살표 슬라이드)
          ========================================================================= */}
       <div className="relative flex items-center gap-3">
         {/* 좌측 화살표 */}
@@ -57,15 +132,15 @@ export function ServiceOverviewCarousel() {
           type="button"
           onClick={handlePrev}
           aria-label="이전 단계 화면 보기"
-          className="hidden sm:flex w-11 h-11 rounded-full bg-white border border-slate-200 hover:border-slate-400 hover:bg-slate-50 shadow-md items-center justify-center text-slate-700 shrink-0 transition cursor-pointer"
+          className="hidden sm:flex w-12 h-12 rounded-full bg-white border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 shadow-lg items-center justify-center text-slate-700 hover:text-blue-700 shrink-0 transition cursor-pointer"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-6 h-6" />
         </button>
 
         {/* 메인 대형 쇼케이스 카드 */}
         <div className="flex-1 rounded-3xl border border-slate-200 bg-white shadow-xl overflow-hidden transition-all">
-          {/* 상단 미니 브라우저 바 */}
-          <div className="px-4 sm:px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs">
+          {/* 상단 미니 브라우저 바 (위 강조 카드가 겹쳐 떠 있도록 상단 여백 확보) */}
+          <div className="px-4 sm:px-5 pt-10 sm:pt-11 pb-3 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
@@ -439,57 +514,38 @@ export function ServiceOverviewCarousel() {
           type="button"
           onClick={handleNext}
           aria-label="다음 단계 화면 보기"
-          className="hidden sm:flex w-11 h-11 rounded-full bg-white border border-slate-200 hover:border-slate-400 hover:bg-slate-50 shadow-md items-center justify-center text-slate-700 shrink-0 transition cursor-pointer"
+          className="hidden sm:flex w-12 h-12 rounded-full bg-white border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 shadow-lg items-center justify-center text-slate-700 hover:text-blue-700 shrink-0 transition cursor-pointer"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-6 h-6" />
         </button>
       </div>
 
       {/* =========================================================================
-          하단 컴팩트 1 · 2 · 3 줄글 스텝 카드 (클릭 시 상단 큰 프리뷰 카드 전환)
+          하단 단계 빠른 이동 버튼 (좌우 화살표와 함께 01 · 02 · 03 즉시 전환)
          ========================================================================= */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
         {STEPS.map((step, idx) => {
           const isActive = activeIndex === idx;
-          const activeStyles =
+          const activeBtn =
             step.accent === "blue"
-              ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/15"
+              ? "bg-blue-600 text-white border-blue-600 shadow-sm"
               : step.accent === "emerald"
-              ? "border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/15"
-              : "border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/15";
-          const badgeStyles =
-            step.accent === "blue"
-              ? "bg-blue-600 text-white"
-              : step.accent === "emerald"
-              ? "bg-emerald-600 text-white"
-              : "bg-indigo-600 text-white";
+                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                : "bg-indigo-600 text-white border-indigo-600 shadow-sm";
 
           return (
             <button
               key={step.num}
               type="button"
               onClick={() => setActiveIndex(idx)}
-              className={`text-left px-4 py-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
+              className={`px-3.5 py-2 rounded-full border text-xs font-black transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                 isActive
-                  ? `${activeStyles} shadow-sm`
-                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 opacity-80 hover:opacity-100"
+                  ? activeBtn
+                  : "bg-white text-slate-500 border-slate-200 hover:border-slate-300 hover:text-slate-800"
               }`}
             >
-              <span
-                className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs shrink-0 mt-0.5 ${
-                  isActive ? badgeStyles : "bg-slate-200 text-slate-600"
-                }`}
-              >
-                {step.num}
-              </span>
-              <div className="min-w-0 space-y-0.5">
-                <h4 className="text-xs sm:text-sm font-black text-slate-900">
-                  {step.title}
-                </h4>
-                <p className="text-[11px] text-slate-600 leading-relaxed break-keep">
-                  {step.desc}
-                </p>
-              </div>
+              <span className="font-mono">{step.num}</span>
+              <span>{step.title}</span>
             </button>
           );
         })}
