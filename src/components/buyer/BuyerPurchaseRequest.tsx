@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
 import { createClient } from "@/lib/supabase/client";
 import { createUnifiedRfq, getUnifiedRfqById, UnifiedRfq } from "@/lib/unified-rfq-store";
+import { saveRfqToDatabase } from "@/lib/db-trading";
 import { SelectedPurchaseItem } from "@/components/buyer/BuyerItemSelection";
 import {
   KakaoNotifyResult,
@@ -444,42 +445,9 @@ export function BuyerPurchaseRequest({
     const finalDeliveryDays =
       selectedDeliveryDays.length > 0 ? selectedDeliveryDays : ["상관없음"];
 
-    // 1. Supabase public.rfqs 실시간 저장 (가입한 모든 셀러 화면에 즉시 노출!)
-    let dbRfqId: string | null = null;
-    try {
-      const { data: insertedRfq } = await supabase
-        .from("rfqs")
-        .insert({
-          restaurant_id: restaurantId,
-          title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
-          region: regionValue,
-          contract_months: currentMinValid.months,
-          delivery_days: finalDeliveryDays,
-          payment_terms: paymentTerms,
-          deadline: deadlineDate.toISOString(),
-          status: "OPEN",
-          quote_accept_period: quoteAcceptPeriod,
-          min_valid_period: minValidPeriod,
-          delivery_time_slot: deliveryTimeSlot,
-          origin_preference: originPreference,
-          processing_type: processingType,
-          sample_requested: sampleRequested,
-          special_note: specialNote.trim() || null,
-        })
-        .select("id")
-        .single();
-
-      if (insertedRfq?.id) {
-        dbRfqId = insertedRfq.id;
-      }
-    } catch {
-      // 오프라인/권한 실패 시 로컬 통합 스토어 폴백 유지
-    }
-
-    const created = createUnifiedRfq(
-      {
-        id: dbRfqId || undefined,
-        restaurant_id: restaurantId,
+    const { rfq: finalRfq, savedToDb, dbError } = await saveRfqToDatabase({
+      user: currentUser,
+      rfqInput: {
         title: `${companyName.trim()}의 구매요청서 (PR · ${rows.length}개 품목)`,
         region: regionValue,
         contract_months: currentMinValid.months,
@@ -494,14 +462,14 @@ export function BuyerPurchaseRequest({
         sample_requested: sampleRequested,
         special_note: specialNote.trim() || undefined,
       },
-      {
+      restaurantProfile: {
         company_name: companyName.trim(),
         address: currentUser?.address || regionValue,
         business_number: currentUser?.businessNumber || "-",
         representative: currentUser?.representative || `${companyName.trim()} 대표`,
         phone: currentUser?.phone || "-",
       },
-      rows.map((r, idx) => {
+      items: rows.map((r, idx) => {
         const finalBrand =
           r.brand === "직접 입력" ? r.customBrand?.trim() || "상관없음" : r.brand;
         const finalGrade =
@@ -518,10 +486,13 @@ export function BuyerPurchaseRequest({
           monthly_qty: Number(r.monthlyQty),
           current_unit_price: null,
         };
-      })
-    );
+      }),
+    });
 
-    const finalRfq = dbRfqId ? { ...created, id: dbRfqId } : created;
+    if (!savedToDb && dbError) {
+      setErrorMsg(`서버 DB 동기화 지연 안내: ${dbError} (로컬에 임시 저장되었습니다)`);
+    }
+
     setSubmittedRfq(finalRfq);
     onRfqSubmitted?.(finalRfq);
     if (typeof window !== "undefined") {

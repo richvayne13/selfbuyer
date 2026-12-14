@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/client";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { getStoredDemoRfqs } from "@/lib/mock-storage";
 import { getUnifiedRfqById } from "@/lib/unified-rfq-store";
+import { fetchRfqByIdFromDatabase, isUuid } from "@/lib/db-trading";
 import { HaengbokMeatCompare } from "@/components/compare/HaengbokMeatCompare";
 import {
   CompareBid,
@@ -79,39 +80,31 @@ export default function RfqComparePage() {
         setLoading(true);
         setErrorMsg(null);
 
-        const [rfqRes, bidsRes, contractsRes] = await Promise.all([
-          supabase
-            .from("rfqs")
-            .select(
-              "*, profiles(company_name), rfq_items(*, standard_items(*))"
-            )
-            .eq("id", rfqId)
-            .single(),
-          supabase
-            .from("bids")
-            .select("*, profiles(company_name, trust_score), bid_items(*)")
-            .eq("rfq_id", rfqId)
-            .order("created_at", { ascending: true }),
-          supabase
-            .from("contracts")
-            .select("id, supplier_id, profiles(company_name)")
-            .eq("rfq_id", rfqId)
-            .order("created_at", { ascending: false }),
+        const [rfqDataFromDb, contractsRes] = await Promise.all([
+          fetchRfqByIdFromDatabase(rfqId),
+          isUuid(rfqId)
+            ? supabase
+                .from("contracts")
+                .select("id, supplier_id, profiles(company_name)")
+                .eq("rfq_id", rfqId)
+                .order("created_at", { ascending: false })
+            : Promise.resolve({ data: [], error: null }),
         ]);
 
-        let rfqData = rfqRes.data;
-        let bidsData = bidsRes.data || [];
+        let rfqData: any = rfqDataFromDb;
+        let bidsData: any[] = rfqDataFromDb?.bids || [];
 
-        // 통합 스토어에서 조회 (구매자가 올린 공고 및 판매자가 제출한 실시간 입찰 통합)
-        const unified = getUnifiedRfqById(rfqId);
-        if (unified) {
-          if (!rfqData) rfqData = unified as any;
-          if (bidsData.length === 0 && unified.bids?.length) {
-            bidsData = unified.bids as any;
+        // 통합 로컬 캐시 Fallback (오프라인 또는 레거시 로컬 데이터 호환)
+        if (!rfqData) {
+          const unified = getUnifiedRfqById(rfqId);
+          if (unified) {
+            rfqData = unified as any;
+            if (bidsData.length === 0 && unified.bids?.length) {
+              bidsData = unified.bids as any;
+            }
           }
         }
 
-        // Fallback: Supabase 및 통합에 없으면 로컬 데모 스토리지 조회
         if (!rfqData) {
           const stored = getStoredDemoRfqs();
           const found = stored.find((s) => s.id === rfqId) || stored[0];
@@ -132,10 +125,10 @@ export default function RfqComparePage() {
           (it: any) => ({
             id: it.id,
             standard_item_id: it.standard_item_id,
-            item_name: it.standard_items?.item_name || "품목",
-            category: it.standard_items?.category || "",
-            spec: it.standard_items?.spec || "",
-            base_unit: it.standard_items?.base_unit || "kg",
+            item_name: it.item_name || it.standard_items?.item_name || "품목",
+            category: it.category || it.standard_items?.category || "",
+            spec: it.spec || it.standard_items?.spec || "",
+            base_unit: it.base_unit || it.standard_items?.base_unit || "kg",
             monthly_qty: Number(it.monthly_qty) || 0,
             current_unit_price:
               it.current_unit_price !== null ? Number(it.current_unit_price) : null,
@@ -528,9 +521,10 @@ export default function RfqComparePage() {
         itemsBySupplier.set(sid, list);
       });
 
+      const targetRfqId = rfq?.id && isUuid(rfq.id) ? rfq.id : rfqId;
       const contractsPayload = Array.from(itemsBySupplier.entries()).map(
         ([supplierId, contractItems]) => ({
-          rfq_id: rfqId,
+          rfq_id: targetRfqId,
           supplier_id: supplierId,
           contract_items: contractItems,
           start_date: startStr,
@@ -549,19 +543,21 @@ export default function RfqComparePage() {
       await supabase
         .from("rfqs")
         .update({ status: "CONTRACTED" })
-        .eq("id", rfqId);
+        .eq("id", targetRfqId);
 
-      // Update Bids status -> WON / LOST
+      // Update Bids status -> WON / LOST (실제 DB UUID 입찰만 갱신)
       const winningSupplierIds = new Set(itemsBySupplier.keys());
       await Promise.all(
-        bids.map((b) =>
-          supabase
-            .from("bids")
-            .update({
-              status: winningSupplierIds.has(b.supplier_id) ? "WON" : "LOST",
-            })
-            .eq("id", b.id)
-        )
+        bids
+          .filter((b) => isUuid(b.id))
+          .map((b) =>
+            supabase
+              .from("bids")
+              .update({
+                status: winningSupplierIds.has(b.supplier_id) ? "WON" : "LOST",
+              })
+              .eq("id", b.id)
+          )
       );
 
       const primaryContractId = insertedContracts?.[0]?.id;

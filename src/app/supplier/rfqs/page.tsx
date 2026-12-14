@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useRole, DEMO_USERS } from "@/contexts/RoleContext";
 import { isRegionMatched } from "@/lib/regions";
 import { getUnifiedRfqs } from "@/lib/unified-rfq-store";
+import { fetchAllRfqsFromDatabase, resolveTradingProfileId } from "@/lib/db-trading";
 import { formatNumber, formatPrice } from "@/lib/utils";
 import {
   Search,
@@ -84,66 +85,32 @@ function SupplierRfqsContent() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const unifiedList = getUnifiedRfqs();
-      let supabaseRfqs: any[] = [];
-      let allDbBids: any[] = [];
+      const supplierUuid = await resolveTradingProfileId(activeSupplier, "SUPPLIER");
+      let mergedOpenRfqs: any[] = [];
 
       try {
-        const [profileRes, rfqRes, bidsRes] = await Promise.all([
-          supabase
-            .from("profiles")
-            .select("*")
-            .eq("id", activeSupplier.id)
-            .single(),
-          supabase
-            .from("rfqs")
-            .select(
-              "*, profiles(company_name, address), rfq_items(id, monthly_qty, standard_items(item_name, base_unit, category, spec))"
-            )
-            .eq("status", "OPEN")
-            .order("deadline", { ascending: true }),
-          supabase
-            .from("bids")
-            .select(
-              "id, rfq_id, supplier_id, moq_amount, bid_items(package_price, package_weight, rfq_items(monthly_qty))"
-            ),
+        const [profileRes, dbRfqs] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", supplierUuid).maybeSingle(),
+          fetchAllRfqsFromDatabase({ status: "OPEN" }),
         ]);
 
         if (profileRes.data) setSupplierProfile(profileRes.data);
-        supabaseRfqs = rfqRes.data || [];
-        allDbBids = bidsRes.data || [];
+        mergedOpenRfqs = dbRfqs;
       } catch {
-        // 오프라인 시 로컬 통합 스토어 사용
+        // 오프라인 시 로컬 통합 스토어 폴백
+        mergedOpenRfqs = getUnifiedRfqs().filter((r) => r.status === "OPEN");
       }
 
-      // 공고 병합 (ID 기준)
-      const combinedMap = new Map<string, any>();
-      unifiedList.forEach((r) => {
-        if (r.status === "OPEN") combinedMap.set(r.id, r);
-      });
-      supabaseRfqs.forEach((r) => {
-        const prev = combinedMap.get(r.id);
-        combinedMap.set(r.id, prev ? { ...prev, ...r } : r);
-      });
-
-      // 공고별 입찰 집계 (DB + 로컬)
-      const bidsByRfq = new Map<string, any[]>();
-      for (const b of allDbBids) {
-        const arr = bidsByRfq.get(b.rfq_id) || [];
-        arr.push({ ...b, _source: "db" });
-        bidsByRfq.set(b.rfq_id, arr);
-      }
-
-      const normalized: NormalizedRow[] = Array.from(combinedMap.values()).map((r: any) => {
+      const normalized: NormalizedRow[] = mergedOpenRfqs.map((r: any) => {
         const rawItems = r.rfq_items || [];
         const items = rawItems.map((it: any) => ({
           id: it.id,
-          name: it.standard_items?.item_name || "식자재",
+          name: it.item_name || it.standard_items?.item_name || "식자재",
           brand: it.brand || "상관없음",
           grade: it.grade || "상관없음",
           storageType: it.storage_type || "상관없음",
           qty: Number(it.monthly_qty) || 0,
-          unit: it.standard_items?.base_unit || "kg",
+          unit: it.base_unit || it.standard_items?.base_unit || "kg",
         }));
 
         const totalQty = items.reduce((sum: number, it: any) => sum + it.qty, 0);
@@ -152,43 +119,24 @@ function SupplierRfqsContent() {
           (new Date(r.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
         );
 
-        // 입찰 수 & 내 입찰 계산
-        const dbBidsForRfq = bidsByRfq.get(r.id) || [];
-        const localBidsForRfq = r.bids || [];
+        const rfqBids = r.bids || [];
         const seenSupplierIds = new Set<string>();
         let myBid: NormalizedRow["myBid"] = null;
 
-        for (const b of dbBidsForRfq) {
+        for (const b of rfqBids) {
           seenSupplierIds.add(b.supplier_id);
-          if (b.supplier_id === activeSupplier.id) {
+          if (b.supplier_id === supplierUuid || b.supplier_id === activeSupplier.id) {
             let est = 0;
             for (const bi of b.bid_items || []) {
+              const matchedItem = items.find((it: any) => it.id === bi.rfq_item_id);
               const unit = (Number(bi.package_price) || 0) / (Number(bi.package_weight) || 1);
-              est += unit * (Number(bi.rfq_items?.monthly_qty) || 1);
+              est += unit * (matchedItem?.qty || 1);
             }
             myBid = {
               id: b.id,
               moqAmount: Number(b.moq_amount) || 0,
               monthlyEst: Math.round(est),
               itemCount: (b.bid_items || []).length,
-            };
-          }
-        }
-
-        for (const lb of localBidsForRfq) {
-          seenSupplierIds.add(lb.supplier_id);
-          if (!myBid && lb.supplier_id === activeSupplier.id) {
-            let est = 0;
-            for (const bi of lb.bid_items || []) {
-              const matchedItem = items.find((it: any) => it.id === bi.rfq_item_id);
-              const unit = (Number(bi.package_price) || 0) / (Number(bi.package_weight) || 1);
-              est += unit * (matchedItem?.qty || 1);
-            }
-            myBid = {
-              id: lb.id,
-              moqAmount: Number(lb.moq_amount) || 0,
-              monthlyEst: Math.round(est),
-              itemCount: (lb.bid_items || []).length,
             };
           }
         }

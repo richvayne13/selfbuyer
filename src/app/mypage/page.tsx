@@ -88,7 +88,7 @@ export default function MyPage() {
           supabase
             .from("rfqs")
             .select(
-              "*, profiles(company_name, address), rfq_items(id, monthly_qty, standard_items(item_name, base_unit, category))"
+              "*, profiles(company_name, address), rfq_items(id, standard_item_id, item_name, category, base_unit, monthly_qty, standard_items(item_name, base_unit, category))"
             )
             .order("created_at", { ascending: false })
             .limit(20),
@@ -132,9 +132,9 @@ export default function MyPage() {
                 monthly_qty: Number(it.monthly_qty) || 0,
                 current_unit_price: null,
                 standard_items: {
-                  item_name: it.standard_items?.item_name || "식자재",
-                  base_unit: it.standard_items?.base_unit || "kg",
-                  category: it.standard_items?.category || "육류",
+                  item_name: it.item_name || it.standard_items?.item_name || "식자재",
+                  base_unit: it.base_unit || it.standard_items?.base_unit || "kg",
+                  category: it.category || it.standard_items?.category || "육류",
                 },
               })),
               bids: [],

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRole } from "@/contexts/RoleContext";
 import { HaengbokMeatCompare } from "@/components/compare/HaengbokMeatCompare";
 import { createUnifiedRfq } from "@/lib/unified-rfq-store";
+import { saveRfqToDatabase } from "@/lib/db-trading";
 import {
   KakaoNotifyResult,
   notifySellerOnBuyerPr,
@@ -239,14 +240,14 @@ export default function NewRfqPage() {
     }
   }, [currentUser]);
 
-  // 견적 요청서 최종 발행 (실제 로컬 스토리지 & 전역 브로드캐스트)
-  const handlePublishRfq = () => {
+  // 견적 요청서 최종 발행 (Supabase DB + 로컬 캐시 동시 저장)
+  const handlePublishRfq = async () => {
     setIsSubmitting(true);
 
     try {
-      const newRfq = createUnifiedRfq(
-        {
-          restaurant_id: currentUser?.id || `buyer-${Date.now()}`,
+      const { rfq: newRfq } = await saveRfqToDatabase({
+        user: currentUser,
+        rfqInput: {
           title: `${restaurantName} 정기 식자재 역경매 공고 (${checkedItems.length}종)`,
           region: restaurantRegion,
           contract_months: 3,
@@ -254,14 +255,14 @@ export default function NewRfqPage() {
           payment_terms: paymentTerms,
           deadline: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
         },
-        {
+        restaurantProfile: {
           company_name: restaurantName,
           address: restaurantRegion,
           business_number: currentUser?.businessNumber || "220-81-12345",
           representative: currentUser?.name || restaurantName,
           phone: currentUser?.phone || "010-1234-5678",
         },
-        checkedItems.map((it, idx) => ({
+        items: checkedItems.map((it) => ({
           standard_item_id: it.id,
           item_name: it.name,
           category: it.category,
@@ -269,8 +270,8 @@ export default function NewRfqPage() {
           base_unit: "kg",
           monthly_qty: it.monthlyQty,
           current_unit_price: 32000,
-        }))
-      );
+        })),
+      });
 
       // 전역 이벤트 브로드캐스트 (실시간 커뮤니티 동기화)
       if (typeof window !== "undefined") {
@@ -279,10 +280,8 @@ export default function NewRfqPage() {
         );
       }
 
-      setTimeout(() => {
-        setIsSubmitting(false);
-        setCreatedRfqResult(newRfq);
-      }, 700);
+      setIsSubmitting(false);
+      setCreatedRfqResult(newRfq);
 
       // 구매자가 구매요청서를 발행하면 판매자용 카카오톡 알림 발송 ('판매하러가기')
       const estTotal = totalQty * 32000;

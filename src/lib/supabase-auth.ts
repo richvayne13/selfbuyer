@@ -286,6 +286,8 @@ export interface FindIdMatch {
   maskedEmail: string;
   role: "RESTAURANT" | "SUPPLIER";
   companyName: string;
+  representative?: string;
+  maskedPhone?: string;
   createdAt: string;
   hasPhoneOnFile: boolean;
   bridgeToken: string;
@@ -298,11 +300,25 @@ export interface FindIdResponse {
   error?: string;
 }
 
+export interface SendPasswordResetSmsOtpResponse {
+  ok: boolean;
+  deliveryMode?: "SOLAPI_SMS" | "TEST_SIMULATION";
+  testOtpCode?: string;
+  maskedEmail?: string;
+  maskedPhone?: string;
+  companyName?: string;
+  expiresInSeconds?: number;
+  resendCooldownSeconds?: number;
+  retryAfterSeconds?: number;
+  error?: string;
+}
+
 export interface RequestPasswordResetResponse {
   ok: boolean;
-  mode?: "OTP_EMAIL" | "RECOVERY_LINK_EMAIL" | "FALLBACK_VERIFICATION_REQUIRED";
+  mode?: "OTP_EMAIL" | "RECOVERY_LINK_EMAIL" | "FALLBACK_SMS_REQUIRED" | "FALLBACK_VERIFICATION_REQUIRED";
   smtpLimited?: boolean;
   maskedEmail?: string;
+  maskedPhone?: string;
   companyName?: string;
   hasPhoneOnFile?: boolean;
   expiresInMinutes?: number;
@@ -353,12 +369,35 @@ async function callAccountRecoveryApi<T>(payload: Record<string, unknown>): Prom
 
 export async function findAccountId(params: {
   role: "ALL" | "RESTAURANT" | "SUPPLIER";
-  companyNameOrRep: string;
-  businessNumber?: string;
-  phone?: string;
+  companyName: string;
+  businessNumber: string;
+  representative: string;
 }): Promise<FindIdResponse> {
   return callAccountRecoveryApi<FindIdResponse>({
     action: "find-id",
+    ...params,
+  });
+}
+
+export async function sendPasswordResetSmsOtp(params: {
+  email?: string;
+  bridgeToken?: string;
+  phone?: string;
+}): Promise<SendPasswordResetSmsOtpResponse> {
+  return callAccountRecoveryApi<SendPasswordResetSmsOtpResponse>({
+    action: "send-password-reset-sms-otp",
+    ...params,
+  });
+}
+
+export async function verifyPasswordResetSmsOtp(params: {
+  email?: string;
+  bridgeToken?: string;
+  phone?: string;
+  code: string;
+}): Promise<VerifyResetResponse> {
+  return callAccountRecoveryApi<VerifyResetResponse>({
+    action: "verify-password-reset-sms-otp",
     ...params,
   });
 }
@@ -381,19 +420,6 @@ export async function verifyResetOtp(params: {
 }): Promise<VerifyResetResponse> {
   return callAccountRecoveryApi<VerifyResetResponse>({
     action: "verify-reset-otp",
-    ...params,
-  });
-}
-
-export async function verifyBusinessForPasswordReset(params: {
-  email?: string;
-  bridgeToken?: string;
-  companyName: string;
-  businessNumber: string;
-  phone?: string;
-}): Promise<VerifyResetResponse> {
-  return callAccountRecoveryApi<VerifyResetResponse>({
-    action: "verify-business-for-reset",
     ...params,
   });
 }
@@ -427,4 +453,161 @@ export async function updatePasswordWithRecoverySession(
     markLocalAccountSupabaseManaged(email);
   }
   return { ok: true, email };
+}
+
+// =========================================================================
+// 운영관리자(ADMIN) 계정복구 백데이터 · SMS 로그 · CS 조치 클라이언트
+// =========================================================================
+
+const ADMIN_RECOVERY_TOKEN_STORAGE_KEY = "selfbuyer_admin_recovery_token_v1";
+
+export function getStoredAdminRecoveryToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(ADMIN_RECOVERY_TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredAdminRecoveryToken(token: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(ADMIN_RECOVERY_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(ADMIN_RECOVERY_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function issueAdminRecoverySession(
+  adminId: string,
+  adminPassword: string
+): Promise<{ ok: boolean; adminSessionToken?: string; expiresAt?: string; error?: string }> {
+  const res = await callAccountRecoveryApi<{
+    ok: boolean;
+    adminSessionToken?: string;
+    expiresAt?: string;
+    error?: string;
+  }>({
+    action: "admin-issue-session",
+    adminId,
+    adminPassword,
+  });
+  if (res.ok && res.adminSessionToken) {
+    setStoredAdminRecoveryToken(res.adminSessionToken);
+  }
+  return res;
+}
+
+export interface AdminRecoveryLogRow {
+  id: string;
+  action: string;
+  target_email_masked: string | null;
+  success: boolean;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface AdminIncompleteMember {
+  email: string;
+  role: "RESTAURANT" | "SUPPLIER";
+  companyName: string;
+  representative: string;
+  businessNumber: string;
+  phone: string;
+  missing: string[];
+}
+
+export interface AdminRecoveryOverviewResponse {
+  ok: boolean;
+  solapiConfigured?: boolean;
+  stats?: {
+    todaySmsReal: number;
+    todaySmsTest: number;
+    monthSmsReal: number;
+    monthSmsTest: number;
+    monthEstimatedCostKrw: number;
+    last24hFailedOtp: number;
+    last24hSolapiErrors: number;
+    last24hFindIdTotal: number;
+    last24hFindIdFail: number;
+    totalMembers: number;
+    readyForFindId: number;
+    readyForSmsReset: number;
+    incompleteCount: number;
+  };
+  incompleteMembers?: AdminIncompleteMember[];
+  logs?: AdminRecoveryLogRow[];
+  error?: string;
+}
+
+export async function fetchAdminRecoveryOverview(
+  limit = 100
+): Promise<AdminRecoveryOverviewResponse> {
+  return callAccountRecoveryApi<AdminRecoveryOverviewResponse>({
+    action: "admin-list-recovery-logs",
+    adminSessionToken: getStoredAdminRecoveryToken(),
+    limit,
+  });
+}
+
+export async function adminUpdateMemberRecoveryInfo(params: {
+  email: string;
+  companyName: string;
+  businessNumber: string;
+  representative: string;
+  phone: string;
+}): Promise<{
+  ok: boolean;
+  member?: {
+    email: string;
+    company_name: string;
+    representative: string;
+    business_number: string;
+    phone: string;
+  };
+  message?: string;
+  error?: string;
+}> {
+  return callAccountRecoveryApi({
+    action: "admin-update-member-recovery-info",
+    adminSessionToken: getStoredAdminRecoveryToken(),
+    ...params,
+  });
+}
+
+export async function adminResetMemberPassword(params: {
+  email: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; email?: string; maskedEmail?: string; message?: string; error?: string }> {
+  const res = await callAccountRecoveryApi<{
+    ok: boolean;
+    email?: string;
+    maskedEmail?: string;
+    message?: string;
+    error?: string;
+  }>({
+    action: "admin-reset-member-password",
+    adminSessionToken: getStoredAdminRecoveryToken(),
+    ...params,
+  });
+  if (res.ok && res.email) {
+    markLocalAccountSupabaseManaged(res.email);
+  }
+  return res;
+}
+
+export async function adminClearRecoveryLimits(params: {
+  email?: string;
+  phone?: string;
+}): Promise<{ ok: boolean; message?: string; error?: string }> {
+  return callAccountRecoveryApi({
+    action: "admin-clear-recovery-limits",
+    adminSessionToken: getStoredAdminRecoveryToken(),
+    ...params,
+  });
 }

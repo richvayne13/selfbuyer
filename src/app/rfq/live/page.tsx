@@ -101,10 +101,10 @@ function LiveBidStatusContent() {
                   monthly_qty: Number(it.monthly_qty) || 1,
                   current_unit_price: it.current_unit_price,
                   standard_items: {
-                    item_name: it.standard_items?.item_name || "식자재",
-                    base_unit: it.standard_items?.base_unit || "kg",
-                    category: it.standard_items?.category || "육류",
-                    spec: it.standard_items?.spec || "",
+                    item_name: it.item_name || it.standard_items?.item_name || "식자재",
+                    base_unit: it.base_unit || it.standard_items?.base_unit || "kg",
+                    category: it.category || it.standard_items?.category || "육류",
+                    spec: it.spec || it.standard_items?.spec || "",
                   },
                 })),
                 bids: [],
@@ -114,7 +114,7 @@ function LiveBidStatusContent() {
             const { data: dbBids } = await supabase
               .from("bids")
               .select(
-                "id, moq_amount, price_lock_type, created_at, profiles(company_name), bid_items(package_price, package_weight, rfq_item_id, rfq_items(monthly_qty, standard_items(item_name, base_unit)))"
+                "id, moq_amount, price_lock_type, created_at, profiles(company_name), bid_items(package_price, package_weight, rfq_item_id, rfq_items(monthly_qty, item_name, base_unit, standard_items(item_name, base_unit)))"
               )
               .eq("rfq_id", targetId)
               .order("created_at", { ascending: false });
@@ -129,10 +129,16 @@ function LiveBidStatusContent() {
                 const qty = Number(bi.rfq_items?.monthly_qty) || 1;
                 total += unitPrice * qty;
                 return {
-                  itemName: bi.rfq_items?.standard_items?.item_name || "품목",
+                  itemName:
+                    bi.rfq_items?.item_name ||
+                    bi.rfq_items?.standard_items?.item_name ||
+                    "품목",
                   unitPrice,
                   monthlyQty: qty,
-                  baseUnit: bi.rfq_items?.standard_items?.base_unit || "kg",
+                  baseUnit:
+                    bi.rfq_items?.base_unit ||
+                    bi.rfq_items?.standard_items?.base_unit ||
+                    "kg",
                 };
               });
 

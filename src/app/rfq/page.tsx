@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useRole, DEMO_USERS } from "@/contexts/RoleContext";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { getStoredDemoRfqs } from "@/lib/mock-storage";
+import { fetchAllRfqsFromDatabase } from "@/lib/db-trading";
 import {
   Plus,
   Clock,
@@ -45,33 +46,11 @@ function RfqListContent() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const query = supabase
-        .from("rfqs")
-        .select(
-          "*, rfq_items(id, monthly_qty, current_unit_price, standard_items(item_name, base_unit)), bids(id, status, supplier_id), contracts(id, supplier_id, profiles(company_name))"
-        )
-        .order("created_at", { ascending: false });
-
-      if (currentUser?.role === "RESTAURANT") {
-        query.eq("restaurant_id", activeRestaurantId);
-      }
-
-      const localDemoRfqs = getStoredDemoRfqs();
-
-      const { data, error } = await query;
-      if (error) {
-        console.warn("Supabase fetch failed, showing local demo rfqs:", error.message);
-        setRfqs(localDemoRfqs);
-      } else {
-        // Merge Supabase items and local demo items (dedup by id)
-        const combined = [...(data || [])];
-        localDemoRfqs.forEach((d) => {
-          if (!combined.some((c) => c.id === d.id)) {
-            combined.unshift(d as any);
-          }
-        });
-        setRfqs(combined);
-      }
+      const dbRfqs = await fetchAllRfqsFromDatabase({
+        restaurantId:
+          currentUser?.role === "RESTAURANT" ? activeRestaurantId : undefined,
+      });
+      setRfqs(dbRfqs);
     } catch (err: any) {
       console.warn("loadRfqs fallback to local demo rfqs:", err?.message);
       setRfqs(getStoredDemoRfqs());
@@ -415,10 +394,10 @@ function RfqListContent() {
                         key={it.id}
                         className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium"
                       >
-                        {it.standard_items?.item_name || "품목"}{" "}
+                        {it.item_name || it.standard_items?.item_name || "품목"}{" "}
                         <strong className="font-mono">
                           {formatNumber(it.monthly_qty)}
-                          {it.standard_items?.base_unit}
+                          {it.base_unit || it.standard_items?.base_unit || "kg"}
                         </strong>
                       </span>
                     ))}

@@ -185,6 +185,36 @@ export function getUnifiedRfqById(id: string): UnifiedRfq | null {
   return rfqs.find((r) => r.id === id) || rfqs[0] || null;
 }
 
+// DB에서 불러온 최신 RFQ 목록을 로컬 캐시와 동기화
+export function syncDbRfqsToCache(dbRfqs: UnifiedRfq[], replaceRemote = false) {
+  if (typeof window === "undefined") return;
+  try {
+    const isUuid = (v?: string) =>
+      Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
+
+    const current = getUnifiedRfqs();
+    const map = new Map<string, UnifiedRfq>();
+
+    if (replaceRemote) {
+      // 오프라인 전용 임시 데이터(비-UUID)만 보존하고 DB 데이터를 최신으로 반영
+      current.forEach((r) => {
+        if (!isUuid(r.id)) map.set(r.id, r);
+      });
+    } else {
+      current.forEach((r) => map.set(r.id, r));
+    }
+
+    dbRfqs.forEach((r) => map.set(r.id, r));
+    const merged = Array.from(map.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    window.dispatchEvent(new Event("selfbuyer:rfq_updated"));
+  } catch {
+    // ignore storage sync failure
+  }
+}
+
 // 1. 구매자: 새 견적 요청서(PR) 등록 -> 스토어에 즉시 저장
 export function createUnifiedRfq(
   rfqInput: {

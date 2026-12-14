@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { AdminNavTabs } from "@/components/admin/AdminNavTabs";
 import { useRole } from "@/contexts/RoleContext";
 import { loginUser } from "@/lib/auth-storage";
+import { issueAdminRecoverySession } from "@/lib/supabase-auth";
 import { ShieldCheck, Lock, AlertCircle, ArrowRight, UserCheck } from "lucide-react";
 
 export default function AdminLayout({
@@ -16,12 +17,18 @@ export default function AdminLayout({
   const [adminPassword, setAdminPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleAdminAuth = (e: React.FormEvent) => {
+  const handleAdminAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     const result = loginUser(adminId, adminPassword);
     if (result.success && result.user && result.user.role === "ADMIN") {
+      // 서버 측 관리자 보안 세션 토큰 발급 (계정복구/SMS 로그·CS 조치 권한용)
+      try {
+        await issueAdminRecoverySession(adminId, adminPassword);
+      } catch {
+        // 오프라인 시에도 기본 콘솔 진입 유지
+      }
       setCurrentUser(result.user);
     } else {
       setErrorMsg(

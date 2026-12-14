@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { formatPrice, formatNumber } from "@/lib/utils";
-import { getUnifiedRfqs } from "@/lib/unified-rfq-store";
+import { fetchAllRfqsFromDatabase, isUuid } from "@/lib/db-trading";
 import {
   Gavel,
   MapPin,
@@ -42,34 +42,43 @@ export default function AdminProxyBidPage() {
     rfqId?: string;
   } | null>(null);
 
+  const normalizeCatalogKey = (name?: string | null) =>
+    (name || "").replace(/\s+/g, "").toLowerCase();
+
+  const findCatalogEntry = (
+    supCatalog: Record<string, { package_weight: number; package_price: number }>,
+    item: any
+  ) => {
+    if (item?.standard_item_id && supCatalog[item.standard_item_id]) {
+      return supCatalog[item.standard_item_id];
+    }
+    const nameKey = normalizeCatalogKey(item?.item_name || item?.standard_items?.item_name);
+    if (nameKey && supCatalog[`name:${nameKey}`]) {
+      return supCatalog[`name:${nameKey}`];
+    }
+    return undefined;
+  };
+
   const loadData = async () => {
     try {
       setLoading(true);
-
-      const unifiedList = getUnifiedRfqs();
 
       let rfqList: any[] = [];
       let supList: any[] = [];
 
       try {
-        const [rfqRes, supRes, catRes] = await Promise.all([
-          supabase
-            .from("rfqs")
-            .select(
-              "*, profiles(company_name), rfq_items(*, standard_items(*)), bids(id, supplier_id, moq_amount, price_lock_type, profiles(company_name, is_admin_managed))"
-            )
-            .eq("status", "OPEN")
-            .order("created_at", { ascending: false }),
+        const [dbRfqs, supRes, catRes] = await Promise.all([
+          fetchAllRfqsFromDatabase({ status: "OPEN" }),
           supabase
             .from("profiles")
             .select("*")
             .eq("role", "SUPPLIER")
             .order("is_admin_managed", { ascending: false })
             .order("company_name", { ascending: true }),
-          supabase.from("supplier_catalogs").select("*"),
+          supabase.from("supplier_catalogs").select("*, standard_items(item_name)"),
         ]);
 
-        rfqList = rfqRes.data || [];
+        rfqList = dbRfqs || [];
         supList = supRes.data || [];
 
         const catMap: Record<
@@ -78,23 +87,24 @@ export default function AdminProxyBidPage() {
         > = {};
         (catRes.data || []).forEach((c: any) => {
           if (!catMap[c.supplier_id]) catMap[c.supplier_id] = {};
-          catMap[c.supplier_id][c.standard_item_id] = {
+          const payload = {
             package_weight: Number(c.package_weight),
             package_price: Number(c.package_price),
           };
+          if (c.standard_item_id) {
+            catMap[c.supplier_id][c.standard_item_id] = payload;
+          }
+          const nameKey = normalizeCatalogKey(c.item_name || c.standard_items?.item_name);
+          if (nameKey) {
+            catMap[c.supplier_id][`name:${nameKey}`] = payload;
+          }
         });
         setCatalogsBySupplier(catMap);
       } catch (subErr) {
-        console.warn("Supabase load failed in admin, using unified store:", subErr);
+        console.warn("Supabase load failed in admin, falling back to cache:", subErr);
       }
 
-      // Supabase 데이터와 통합 스토어 데이터 병합
-      const combinedMap = new Map<string, any>();
-      unifiedList.forEach((r) => combinedMap.set(r.id, r));
-      rfqList.forEach((r) => combinedMap.set(r.id, r));
-
-      const mergedRfqs = Array.from(combinedMap.values());
-      setRfqs(mergedRfqs);
+      setRfqs(rfqList);
       setSuppliers(supList);
 
       // Default select first virtual supplier (or first non-bidding supplier) for each RFQ
@@ -156,11 +166,19 @@ export default function AdminProxyBidPage() {
       return;
     }
 
+    if (!isUuid(rfq.id)) {
+      setNotice({
+        type: "error",
+        text: "DB에 저장되지 않은 로컬 전용 공고에는 대리 입찰을 실행할 수 없습니다.",
+      });
+      return;
+    }
+
     const supCatalog = catalogsBySupplier[supplierId] || {};
     const matchedItems = (rfq.rfq_items || [])
       .map((it: any) => {
-        const entry = supCatalog[it.standard_item_id];
-        if (!entry) return null;
+        const entry = findCatalogEntry(supCatalog, it);
+        if (!entry || !isUuid(it.id)) return null;
         return {
           rfq_item_id: it.id,
           package_weight: entry.package_weight,
@@ -310,7 +328,7 @@ export default function AdminProxyBidPage() {
             let matchCount = 0;
             let previewMonthlyTotal = 0;
             rfqItems.forEach((it: any) => {
-              const entry = supCatalog[it.standard_item_id];
+              const entry = findCatalogEntry(supCatalog, it);
               if (entry && entry.package_weight > 0) {
                 matchCount += 1;
                 previewMonthlyTotal +=
@@ -520,7 +538,7 @@ export default function AdminProxyBidPage() {
                   {rfqItems.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {rfqItems.map((it: any) => {
-                        const entry = supCatalog[it.standard_item_id];
+                        const entry = findCatalogEntry(supCatalog, it);
                         const unitPrice =
                           entry && entry.package_weight > 0
                             ? Math.round(entry.package_price / entry.package_weight)
@@ -534,9 +552,9 @@ export default function AdminProxyBidPage() {
                                 : "bg-gray-50 border-gray-200 text-gray-400"
                             }`}
                           >
-                            {it.standard_items?.item_name}{" "}
+                            {it.item_name || it.standard_items?.item_name}{" "}
                             {formatNumber(it.monthly_qty)}
-                            {it.standard_items?.base_unit}:{" "}
+                            {it.base_unit || it.standard_items?.base_unit || "kg"}:{" "}
                             <strong
                               className={
                                 unitPrice !== null ? "text-emerald-700 font-mono" : ""

@@ -10,6 +10,7 @@ import {
   Building2,
   Gavel,
   MessageSquare,
+  KeyRound,
 } from "lucide-react";
 
 const ADMIN_TABS = [
@@ -47,6 +48,12 @@ const ADMIN_TABS = [
     href: "/admin/inquiries",
     label: "1:1 문의 답변",
     icon: MessageSquare,
+    exact: false,
+  },
+  {
+    href: "/admin/recovery",
+    label: "계정복구·SMS 로그",
+    icon: KeyRound,
     exact: false,
   },
 ];

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { getUnifiedRfqs, UnifiedRfq } from "@/lib/unified-rfq-store";
+import { fetchAllRfqsFromDatabase } from "@/lib/db-trading";
 import { getMembersRegistry, getRevenueTierStyle } from "@/lib/auth-storage";
 import { MemberRecord } from "@/types/database";
 import {
@@ -40,23 +41,53 @@ export default function AdminDashboardPage() {
   const [registeredUsersCount, setRegisteredUsersCount] = useState({ restaurants: 1, suppliers: 2 });
   const [loading, setLoading] = useState(false);
 
-  const loadData = () => {
+  const loadData = async () => {
     setLoading(true);
-    const list = getUnifiedRfqs();
-    setRfqs(list);
-    if (!selectedRfqId && list.length > 0) {
-      setSelectedRfqId(list[0].id);
-    }
+    try {
+      try {
+        const dbList = await fetchAllRfqsFromDatabase();
+        setRfqs(dbList);
+        if (!selectedRfqId && dbList.length > 0) {
+          setSelectedRfqId(dbList[0].id);
+        }
+      } catch {
+        const list = getUnifiedRfqs();
+        setRfqs(list);
+        if (!selectedRfqId && list.length > 0) {
+          setSelectedRfqId(list[0].id);
+        }
+      }
 
-    const allMembers = getMembersRegistry();
-    const restaurantsList = allMembers.filter((u) => u.role === "RESTAURANT");
-    const suppliersCount = allMembers.filter((u) => u.role === "SUPPLIER").length;
-    setBuyerMembers(restaurantsList);
-    setRegisteredUsersCount({ restaurants: restaurantsList.length, suppliers: suppliersCount });
+      const { data: dbMembers } = await supabase
+        .from("members_registry")
+        .select("*")
+        .order("created_at", { ascending: false });
 
-    setTimeout(() => {
+      if (dbMembers && dbMembers.length > 0) {
+        const restaurantsList = (dbMembers as MemberRecord[]).filter(
+          (u) => u.role === "RESTAURANT"
+        );
+        const suppliersCount = (dbMembers as MemberRecord[]).filter(
+          (u) => u.role === "SUPPLIER"
+        ).length;
+        setBuyerMembers(restaurantsList);
+        setRegisteredUsersCount({
+          restaurants: restaurantsList.length,
+          suppliers: suppliersCount,
+        });
+      } else {
+        const allMembers = getMembersRegistry();
+        const restaurantsList = allMembers.filter((u) => u.role === "RESTAURANT");
+        const suppliersCount = allMembers.filter((u) => u.role === "SUPPLIER").length;
+        setBuyerMembers(restaurantsList);
+        setRegisteredUsersCount({
+          restaurants: restaurantsList.length,
+          suppliers: suppliersCount,
+        });
+      }
+    } finally {
       setLoading(false);
-    }, 200);
+    }
   };
 
   useEffect(() => {

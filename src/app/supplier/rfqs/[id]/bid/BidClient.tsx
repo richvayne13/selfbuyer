@@ -9,6 +9,12 @@ import { useRole, DEMO_USERS, DemoUser } from "@/contexts/RoleContext";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
 import {
+  fetchRfqByIdFromDatabase,
+  submitBidToDatabase,
+  isUuid,
+  resolveTradingProfileId,
+} from "@/lib/db-trading";
+import {
   BID_MILEAGE_COST,
   chargeSupplierMileage,
   deductMileageForBid,
@@ -149,22 +155,17 @@ export default function SupplierBidPage() {
         let existingBid: any = null;
 
         try {
-          const [rfqRes, bidRes] = await Promise.all([
-            supabase
-              .from("rfqs")
-              .select("*, profiles(company_name, address), rfq_items(*, standard_items(*))")
-              .eq("id", rfqId)
-              .single(),
-            supabase
+          rfqData = await fetchRfqByIdFromDatabase(rfqId);
+          if (rfqData && isUuid(rfqData.id)) {
+            const supplierUuid = await resolveTradingProfileId(activeSupplier, "SUPPLIER");
+            const { data: bidData } = await supabase
               .from("bids")
               .select("*, bid_items(*)")
-              .eq("rfq_id", rfqId)
-              .eq("supplier_id", activeSupplier.id)
-              .maybeSingle(),
-          ]);
-
-          if (rfqRes.data) rfqData = rfqRes.data;
-          if (bidRes.data) existingBid = bidRes.data;
+              .eq("rfq_id", rfqData.id)
+              .eq("supplier_id", supplierUuid)
+              .maybeSingle();
+            if (bidData) existingBid = bidData;
+          }
         } catch {
           // fallback
         }
@@ -206,15 +207,16 @@ export default function SupplierBidPage() {
             return {
               rfq_item_id: item.id,
               standard_item_id: item.standard_item_id,
-              item_name: std?.item_name || "품목",
-              category: std?.category || "육류",
+              item_name: item.item_name || std?.item_name || "품목",
+              category: item.category || std?.category || "육류",
               spec:
+                item.spec ||
                 std?.spec ||
                 [item.brand, item.grade, item.storage_type]
                   .filter((v) => v && v !== "상관없음")
                   .join(" / ") ||
                 "상관없음",
-              base_unit: std?.base_unit || "kg",
+              base_unit: item.base_unit || std?.base_unit || "kg",
               monthly_qty: Number(item.monthly_qty) || 0,
               current_unit_price:
                 item.current_unit_price !== null ? Number(item.current_unit_price) : null,
@@ -395,58 +397,33 @@ export default function SupplierBidPage() {
           : `기존 입찰 수정 완료 (추가 셀프캐시 차감 없음 · 잔액 ${mileageRes.balanceAfter.toLocaleString()}원)`
       );
 
-      // 2. 통합 스토어 저장 + 실시간 이벤트 발행
-      submitUnifiedBid(
-        rfqId,
-        {
+      // 2. Supabase bids + bid_items + 통합 캐시 동시 저장
+      const resolvedRfqId = rfq?.id || rfqId;
+      const dbBidRes = await submitBidToDatabase({
+        rfqId: resolvedRfqId,
+        supplierUser: {
           id: activeSupplier.id,
           name: currentUser?.name || activeSupplier.name,
+          role: "SUPPLIER",
           businessNumber: (currentUser as any)?.businessNumber || "201-86-54321",
           phone: (currentUser as any)?.phone || "010-2222-3333",
           description: currentUser?.description || "식자재 유통 전문",
+          address: (currentUser as any)?.address,
         },
-        {
-          moq_amount: Math.max(0, Number(moqAmount) || 0),
-          price_lock_type: priceLockType,
-          items: handledRows.map((row) => ({
-            rfq_item_id: row.rfq_item_id,
-            package_weight: Number(row.package_weight),
-            package_price: Number(row.package_price),
-          })),
-        }
-      );
+        moq_amount: Math.max(0, Number(moqAmount) || 0),
+        price_lock_type: priceLockType,
+        items: handledRows.map((row) => ({
+          rfq_item_id: row.rfq_item_id,
+          package_weight: Number(row.package_weight),
+          package_price: Number(row.package_price),
+        })),
+      });
 
-      // 3. Supabase bids + bid_items 저장
-      try {
-        const { data: savedBid, error: bidError } = await supabase
-          .from("bids")
-          .upsert(
-            {
-              rfq_id: rfqId,
-              supplier_id: activeSupplier.id,
-              moq_amount: Math.max(0, Number(moqAmount) || 0),
-              price_lock_type: priceLockType,
-              status: "SUBMITTED",
-            },
-            { onConflict: "rfq_id,supplier_id" }
-          )
-          .select()
-          .single();
-
-        if (!bidError && savedBid) {
-          setExistingBidId(savedBid.id);
-          await supabase.from("bid_items").delete().eq("bid_id", savedBid.id);
-          await supabase.from("bid_items").insert(
-            handledRows.map((row) => ({
-              bid_id: savedBid.id,
-              rfq_item_id: row.rfq_item_id,
-              package_weight: Number(row.package_weight),
-              package_price: Number(row.package_price),
-            }))
-          );
-        }
-      } catch {
-        // 통합 스토어 폴백 유지
+      if (!dbBidRes.success) {
+        throw new Error(dbBidRes.error || "입찰 저장에 실패했습니다.");
+      }
+      if (dbBidRes.bidId) {
+        setExistingBidId(dbBidRes.bidId);
       }
 
       // 4. 구매자 알림톡 발송

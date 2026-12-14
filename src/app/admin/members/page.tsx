@@ -9,6 +9,13 @@ import {
   getRevenueTierStyle,
   updateMemberBackData,
 } from "@/lib/auth-storage";
+import {
+  adminUpdateMemberRecoveryInfo,
+  adminResetMemberPassword,
+  adminClearRecoveryLimits,
+  getStoredAdminRecoveryToken,
+  issueAdminRecoverySession,
+} from "@/lib/supabase-auth";
 import { MemberRecord } from "@/types/database";
 import {
   FileSpreadsheet,
@@ -33,7 +40,37 @@ import {
   Landmark,
   FileText,
   BadgeCheck,
+  KeyRound,
+  AlertTriangle,
+  Unlock,
+  Save,
+  Loader2,
+  Copy,
+  Smartphone,
 } from "lucide-react";
+
+function getRecoveryReadiness(m: MemberRecord) {
+  const missing: string[] = [];
+  if ((m.company_name || "").trim().length < 2) missing.push("상호명");
+  if ((m.business_number || "").replace(/\D/g, "").length < 8) missing.push("사업자번호");
+  if ((m.representative || "").trim().length < 2) missing.push("대표자명");
+  if ((m.phone || "").replace(/\D/g, "").length < 9) missing.push("휴대폰");
+  const findIdOk =
+    (m.company_name || "").trim().length >= 2 &&
+    (m.business_number || "").replace(/\D/g, "").length >= 8 &&
+    (m.representative || "").trim().length >= 2;
+  const smsOk = (m.phone || "").replace(/\D/g, "").length >= 9;
+  return { findIdOk, smsOk, missing };
+}
+
+function generateTempPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  let out = "Sb!";
+  for (let i = 0; i < 7; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
 
 export default function AdminMembersPage() {
   const supabase = useMemo(() => createClient(), []);
@@ -44,10 +81,160 @@ export default function AdminMembersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRegion, setSelectedRegion] = useState("ALL");
   const [badgeFilter, setBadgeFilter] = useState<
-    "ALL" | "ACTIVE_STORE" | "SAFE_PAY" | "REVENUE_10"
+    "ALL" | "ACTIVE_STORE" | "SAFE_PAY" | "REVENUE_10" | "RECOVERY_INCOMPLETE"
   >("ALL");
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [inspectMember, setInspectMember] = useState<MemberRecord | null>(null);
+
+  // 관리자 계정복구 정보 수정 & CS 긴급 조치 상태
+  const [hasAdminToken, setHasAdminToken] = useState(false);
+  const [adminUnlockPw, setAdminUnlockPw] = useState("");
+  const [adminUnlockLoading, setAdminUnlockLoading] = useState(false);
+  const [editCompanyName, setEditCompanyName] = useState("");
+  const [editBusinessNumber, setEditBusinessNumber] = useState("");
+  const [editRepresentative, setEditRepresentative] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [tempPassword, setTempPassword] = useState("");
+  const [csBusy, setCsBusy] = useState<"info" | "password" | "limits" | null>(null);
+  const [csSuccessMsg, setCsSuccessMsg] = useState<string | null>(null);
+  const [csErrorMsg, setCsErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHasAdminToken(Boolean(getStoredAdminRecoveryToken()));
+  }, []);
+
+  useEffect(() => {
+    if (!inspectMember) return;
+    setEditCompanyName(inspectMember.company_name || "");
+    setEditBusinessNumber(inspectMember.business_number || "");
+    setEditRepresentative(inspectMember.representative || "");
+    setEditPhone(inspectMember.phone || "");
+    setTempPassword("");
+    setCsSuccessMsg(null);
+    setCsErrorMsg(null);
+    setHasAdminToken(Boolean(getStoredAdminRecoveryToken()));
+  }, [inspectMember?.email]);
+
+  const handleUnlockAdminSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminUnlockPw) return;
+    setAdminUnlockLoading(true);
+    setCsErrorMsg(null);
+    try {
+      const res = await issueAdminRecoverySession("richman2561", adminUnlockPw);
+      if (!res.ok) {
+        setCsErrorMsg(res.error || "관리자 보안 인증에 실패했습니다.");
+        return;
+      }
+      setHasAdminToken(true);
+      setAdminUnlockPw("");
+      setCsSuccessMsg("관리자 보안 세션이 연결되었습니다. 이제 DB 수정 및 CS 조치를 실행할 수 있습니다.");
+    } finally {
+      setAdminUnlockLoading(false);
+    }
+  };
+
+  const handleSaveRecoveryInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectMember) return;
+    setCsBusy("info");
+    setCsSuccessMsg(null);
+    setCsErrorMsg(null);
+    try {
+      const res = await adminUpdateMemberRecoveryInfo({
+        email: inspectMember.email,
+        companyName: editCompanyName.trim(),
+        businessNumber: editBusinessNumber.trim(),
+        representative: editRepresentative.trim(),
+        phone: editPhone.trim(),
+      });
+      if (!res.ok) {
+        if (res.error?.includes("세션")) setHasAdminToken(false);
+        setCsErrorMsg(res.error || "회원 복구 정보 수정에 실패했습니다.");
+        return;
+      }
+      const updated = res.member;
+      if (updated) {
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.email.toLowerCase() === inspectMember.email.toLowerCase()
+              ? {
+                  ...m,
+                  company_name: updated.company_name,
+                  business_number: updated.business_number,
+                  representative: updated.representative,
+                  phone: updated.phone,
+                }
+              : m
+          )
+        );
+        setInspectMember((prev) =>
+          prev
+            ? {
+                ...prev,
+                company_name: updated.company_name,
+                business_number: updated.business_number,
+                representative: updated.representative,
+                phone: updated.phone,
+              }
+            : null
+        );
+      }
+      setCsSuccessMsg(res.message || "회원 복구 정보가 DB에 저장되었습니다.");
+      void loadMembers();
+    } finally {
+      setCsBusy(null);
+    }
+  };
+
+  const handleForceResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectMember) return;
+    if (tempPassword.length < 6) {
+      setCsErrorMsg("임시 비밀번호는 최소 6자 이상 입력해 주세요.");
+      return;
+    }
+    setCsBusy("password");
+    setCsSuccessMsg(null);
+    setCsErrorMsg(null);
+    try {
+      const res = await adminResetMemberPassword({
+        email: inspectMember.email,
+        newPassword: tempPassword,
+      });
+      if (!res.ok) {
+        if (res.error?.includes("세션")) setHasAdminToken(false);
+        setCsErrorMsg(res.error || "임시 비밀번호 적용에 실패했습니다.");
+        return;
+      }
+      setCsSuccessMsg(
+        `${res.message || "임시 비밀번호가 적용되었습니다."} (임시 비밀번호: ${tempPassword})`
+      );
+    } finally {
+      setCsBusy(null);
+    }
+  };
+
+  const handleClearMemberLimits = async () => {
+    if (!inspectMember) return;
+    setCsBusy("limits");
+    setCsSuccessMsg(null);
+    setCsErrorMsg(null);
+    try {
+      const res = await adminClearRecoveryLimits({
+        email: inspectMember.email,
+        phone: editPhone || inspectMember.phone || undefined,
+      });
+      if (!res.ok) {
+        if (res.error?.includes("세션")) setHasAdminToken(false);
+        setCsErrorMsg(res.error || "차단 해제에 실패했습니다.");
+        return;
+      }
+      setCsSuccessMsg(res.message || "SMS 발송 한도 및 오입력 차단이 해제되었습니다.");
+    } finally {
+      setCsBusy(null);
+    }
+  };
 
   // 회원 데이터 로딩 (로컬 신규 가입 백데이터 + Supabase 데이터 병합)
   const loadMembers = async () => {
@@ -129,6 +316,12 @@ export default function AdminMembersPage() {
       if (
         badgeFilter === "REVENUE_10" &&
         !["10억 ~ 15억", "15억 ~ 20억", "20억 이상"].includes(m.last_year_revenue_tier || "")
+      ) {
+        return false;
+      }
+      if (
+        badgeFilter === "RECOVERY_INCOMPLETE" &&
+        getRecoveryReadiness(m).missing.length === 0
       ) {
         return false;
       }
@@ -504,7 +697,8 @@ export default function AdminMembersPage() {
               onChange={(e) => setBadgeFilter(e.target.value as any)}
               className="text-xs bg-blue-950 border border-blue-700 rounded-lg px-2.5 py-2 font-semibold text-blue-100 focus:outline-none focus:border-blue-400"
             >
-              <option value="ALL">배지 필터: 전체</option>
+              <option value="ALL">배지·정합성 필터: 전체</option>
+              <option value="RECOVERY_INCOMPLETE">⚠️ 계정복구 정보 누락 회원</option>
               <option value="ACTIVE_STORE">🔥 활성화 매장 (리뷰 3,000+)</option>
               <option value="SAFE_PAY">🛡️ 안심결제 신청/인증 매장</option>
               <option value="REVENUE_10">💰 직전년도 매출 10억 이상</option>
@@ -838,27 +1032,46 @@ export default function AdminMembersPage() {
                         )}
                       </td>
 
-                      {/* 권역 / 연락처 */}
+                      {/* 권역 / 연락처 / 복구 정합성 */}
                       <td className="py-2.5 px-3 border-r border-gray-200">
-                        <div className="text-gray-800 font-semibold text-[11px]">{member.region}</div>
-                        <div className="text-gray-500 font-mono text-[10px]">{member.phone}</div>
+                        {(() => {
+                          const readiness = getRecoveryReadiness(member);
+                          return (
+                            <div className="space-y-1">
+                              <div className="text-gray-800 font-semibold text-[11px]">{member.region}</div>
+                              <div className="text-gray-500 font-mono text-[10px]">{member.phone || "미등록"}</div>
+                              {readiness.missing.length === 0 ? (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black whitespace-nowrap">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  ID·SMS 복구 정상
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black whitespace-nowrap"
+                                  title={`누락 항목: ${readiness.missing.join(", ")}`}
+                                >
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  누락: {readiness.missing.join(", ")}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
-                      {/* 백데이터 상세 관리 버튼 */}
+                      {/* 백데이터 · 계정 복구 관리 버튼 (구매자 + 판매자 모두 지원) */}
                       <td className="py-2.5 px-2.5 text-center">
-                        {isBuyer ? (
-                          <button
-                            type="button"
-                            onClick={() => setInspectMember(member)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[10px] font-bold transition cursor-pointer whitespace-nowrap"
-                          >
-                            백데이터 검수
-                          </button>
-                        ) : (
-                          <span className="text-[10px] text-gray-400 font-mono">
-                            {member.created_at?.split("T")[0]}
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setInspectMember(member)}
+                          className={`px-2.5 py-1.5 rounded-lg text-white text-[10px] font-bold transition cursor-pointer whitespace-nowrap ${
+                            isBuyer
+                              ? "bg-slate-900 hover:bg-blue-600"
+                              : "bg-indigo-700 hover:bg-indigo-600"
+                          }`}
+                        >
+                          {isBuyer ? "백데이터·계정" : "계정·복구관리"}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -880,19 +1093,23 @@ export default function AdminMembersPage() {
         </div>
       </div>
 
-      {/* ==================== 관리자 구매자 백데이터 상세 검수 모달 ==================== */}
+      {/* ==================== 관리자 회원 백데이터 · 계정복구 CS 모달 ==================== */}
       {inspectMember && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center gap-2.5">
                 <Award className="w-5 h-5 text-amber-400" />
                 <div>
                   <h3 className="text-base font-black">
-                    {inspectMember.company_name} — 신뢰 배지 백데이터 검수
+                    {inspectMember.company_name} —{" "}
+                    {inspectMember.role === "RESTAURANT"
+                      ? "백데이터 검수 & 계정복구 CS"
+                      : "판매자 계정복구 · CS 관리"}
                   </h3>
                   <p className="text-[11px] text-slate-300">
-                    {inspectMember.business_number} · 대표 {inspectMember.representative} · {inspectMember.email}
+                    {inspectMember.business_number || "사업자 미등록"} · 대표{" "}
+                    {inspectMember.representative || "미등록"} · {inspectMember.email}
                   </p>
                 </div>
               </div>
@@ -905,7 +1122,192 @@ export default function AdminMembersPage() {
               </button>
             </div>
 
-            <div className="p-6 space-y-5 text-xs">
+            <div className="p-6 space-y-5 text-xs text-slate-800">
+              {/* 🔐 공통 섹션: 계정 복구 핵심 정보 수정 & CS 긴급 조치 (구매자/판매자 공용) */}
+              <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-black text-blue-950 text-xs">
+                    <KeyRound className="w-4 h-4 text-blue-600" />
+                    <span>아이디 찾기 · SMS 본인인증 핵심 정보 수정 &amp; CS 긴급 조치</span>
+                  </div>
+                  <Link
+                    href="/admin/recovery"
+                    className="text-[11px] font-bold text-blue-700 hover:underline flex items-center gap-1"
+                  >
+                    <span>SMS·복구 감사 로그 보기</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+
+                {!hasAdminToken && (
+                  <form
+                    onSubmit={handleUnlockAdminSession}
+                    className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                  >
+                    <span className="text-[11px] font-bold text-amber-900 shrink-0">
+                      🔒 DB 수정/CS 실행 전 관리자 암호 확인:
+                    </span>
+                    <input
+                      type="password"
+                      value={adminUnlockPw}
+                      onChange={(e) => setAdminUnlockPw(e.target.value)}
+                      placeholder="관리자 비밀번호 입력"
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={adminUnlockLoading || !adminUnlockPw}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-black text-[11px] cursor-pointer shrink-0"
+                    >
+                      {adminUnlockLoading ? "확인 중..." : "보안 세션 연결"}
+                    </button>
+                  </form>
+                )}
+
+                {csSuccessMsg && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px] flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      <span>{csSuccessMsg}</span>
+                    </span>
+                    {tempPassword && csSuccessMsg.includes(tempPassword) && (
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard?.writeText(tempPassword)}
+                        className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Copy className="w-3 h-3" />
+                        복사
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {csErrorMsg && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px] flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>{csErrorMsg}</span>
+                  </div>
+                )}
+
+                {/* 1) 복구 핵심 정보 4종 수정 */}
+                <form onSubmit={handleSaveRecoveryInfo} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        가게명 (상호명) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editCompanyName}
+                        onChange={(e) => setEditCompanyName(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        사업자등록번호 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editBusinessNumber}
+                        onChange={(e) => setEditBusinessNumber(e.target.value)}
+                        placeholder="000-00-00000"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        대표자 이름 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editRepresentative}
+                        onChange={(e) => setEditRepresentative(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        SMS 수신 휴대폰 번호 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        placeholder="010-0000-0000"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={csBusy !== null || !hasAdminToken}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-black text-[11px] cursor-pointer"
+                    >
+                      {csBusy === "info" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>복구 핵심 정보 DB 저장 (Auth 동기화)</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* 2) 임시 비밀번호 강제 설정 + SMS 차단 해제 */}
+                <div className="pt-3 border-t border-blue-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <form onSubmit={handleForceResetPassword} className="sm:col-span-8 space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      CS 임시 비밀번호 강제 초기화 (휴대폰 분실 회원용)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={tempPassword}
+                        onChange={(e) => setTempPassword(e.target.value)}
+                        placeholder="6자 이상 임시 비밀번호"
+                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setTempPassword(generateTempPassword())}
+                        className="px-2.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                      >
+                        자동생성
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={csBusy !== null || !hasAdminToken || tempPassword.length < 6}
+                        className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-black text-[11px] cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+                      >
+                        {csBusy === "password" && <Loader2 className="w-3 h-3 animate-spin" />}
+                        <span>적용</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="sm:col-span-4">
+                    <button
+                      type="button"
+                      disabled={csBusy !== null || !hasAdminToken}
+                      onClick={handleClearMemberLimits}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-black text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {csBusy === "limits" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Unlock className="w-3.5 h-3.5" />
+                      )}
+                      <span>SMS 차단·쿨다운 해제</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {inspectMember.role === "RESTAURANT" && (
+                <>
               {/* 사업자 & 계좌 검증 상태 제어 */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
@@ -1057,6 +1459,8 @@ export default function AdminMembersPage() {
                   )}
                 </div>
               </div>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useRole } from "@/contexts/RoleContext";
 import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
 import { getRegisteredUsers } from "@/lib/auth-storage";
-import { getUnifiedRfqs, getUnifiedRfqById, submitUnifiedBid } from "@/lib/unified-rfq-store";
+import { getUnifiedRfqs } from "@/lib/unified-rfq-store";
+import { DEMO_SUPPLIER_PROFILE_ID, fetchRfqByIdFromDatabase, submitBidToDatabase } from "@/lib/db-trading";
 import {
   Search,
   MapPin,
@@ -186,7 +187,7 @@ export function SupplierHomeDashboard() {
       try {
         const { data } = await supabase
           .from("rfqs")
-          .select("*, profiles(company_name, address), rfq_items(monthly_qty, brand, grade, standard_items(item_name, base_unit))")
+          .select("*, profiles(company_name, address), rfq_items(monthly_qty, brand, grade, item_name, base_unit, standard_items(item_name, base_unit))")
           .eq("status", "OPEN")
           .order("created_at", { ascending: false });
 
@@ -197,7 +198,10 @@ export function SupplierHomeDashboard() {
           const isReceiving = Number.isNaN(daysLeft) ? true : daysLeft >= 0;
           const totalKg = (r.rfq_items || []).reduce((acc: number, it: any) => acc + (Number(it.monthly_qty) || 0), 0);
           const wanted = (r.rfq_items || []).map(
-            (it: any) => `${it.standard_items?.item_name || "식자재"} (${it.monthly_qty}${it.standard_items?.base_unit || "kg"})`
+            (it: any) =>
+              `${it.item_name || it.standard_items?.item_name || "식자재"} (${it.monthly_qty}${
+                it.base_unit || it.standard_items?.base_unit || "kg"
+              })`
           );
 
           seenNames.add(name);
@@ -246,7 +250,7 @@ export function SupplierHomeDashboard() {
             rating: 5.0,
             reviewText: `${lr.min_valid_period || "단가 유지"} · ${lr.quote_accept_period || "견적 접수중"}`,
           },
-          wantedMeat: lr.rfq_items.map((it) => `${it.standard_items.item_name} (${it.monthly_qty}${it.standard_items.base_unit})`),
+          wantedMeat: (lr.rfq_items || []).map((it: any) => `${it.item_name || it.standard_items?.item_name || "품목"} (${it.monthly_qty}${it.base_unit || it.standard_items?.base_unit || "kg"})`),
           wantedSeafood: [],
           location: lr.region,
           monthlyMeatKg: `월 약 ${totalKg.toLocaleString()}kg`,
@@ -1113,42 +1117,108 @@ export function SupplierHomeDashboard() {
             </p>
 
             <div className="space-y-2 text-xs max-h-60 overflow-y-auto pr-1">
-              {pitchModalStore.wantedMeat.map((item, i) => (
-                <div key={item} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                  <span className="font-bold text-slate-900">{item}</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      defaultValue={i === 0 ? 32500 : i === 1 ? 20000 : 28500}
-                      className="w-28 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-right font-black text-emerald-700"
-                    />
-                    <span className="text-slate-500 font-bold">원/kg</span>
+              {pitchModalStore.wantedMeat.map((item, i) => {
+                const defaultPrice = i === 0 ? 32500 : i === 1 ? 20000 : 28500;
+                const priceVal = pitchPrices[i] ?? defaultPrice;
+                return (
+                  <div key={`${item}-${i}`} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                    <span className="font-bold text-slate-900">{item}</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        value={priceVal}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value));
+                          setPitchPrices((prev) => ({ ...prev, [i]: val }));
+                        }}
+                        className="w-28 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-right font-black text-emerald-700"
+                      />
+                      <span className="text-slate-500 font-bold">원/kg</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="p-3 bg-amber-50 rounded-xl text-amber-800 text-[11px] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>전송 시 {pitchModalStore.name} 대표님의 수신함과 알림톡으로 즉시 견적이 전달됩니다.</span>
+              <span>전송 시 {pitchModalStore.name} 대표님의 수신함과 비교표(DB)에 즉시 견적이 저장됩니다.</span>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                onClick={() => setPitchModalStore(null)}
-                className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs"
-              >
-                취소
-              </button>
-              <button
-                onClick={() => {
-                  setPitchModalStore(null);
-                  alert(`🎉 ${pitchModalStore.name}에 견적서가 성공적으로 전송되었습니다!\n매장에서 검토 후 샘플 요청 알림이 발송됩니다.`);
-                }}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md"
-              >
-                견적서 전송하기
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              {pitchModalStore.rfqId ? (
+                <Link
+                  href={`/supplier/rfqs/${pitchModalStore.rfqId}/bid`}
+                  onClick={() => {
+                    setPitchModalStore(null);
+                    setPitchPrices({});
+                  }}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
+                >
+                  상세 입찰서 페이지 →
+                </Link>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setPitchModalStore(null);
+                    setPitchPrices({});
+                  }}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs"
+                >
+                  취소
+                </button>
+                <button
+                  disabled={pitchSubmitting}
+                  onClick={async () => {
+                    if (!pitchModalStore.rfqId) {
+                      setPitchModalStore(null);
+                      setPitchPrices({});
+                      alert(`🎉 ${pitchModalStore.name}에 다이렉트 제안 의사가 전달되었습니다.`);
+                      return;
+                    }
+                    try {
+                      setPitchSubmitting(true);
+                      const fullRfq = await fetchRfqByIdFromDatabase(pitchModalStore.rfqId);
+                      const targetItems = fullRfq?.rfq_items || [];
+                      if (targetItems.length === 0) {
+                        alert("해당 공고의 요청 품목 정보를 찾을 수 없어 상세 입찰서 페이지로 이동해 주세요.");
+                        return;
+                      }
+                      const bidRes = await submitBidToDatabase({
+                        rfqId: fullRfq!.id,
+                        supplierUser: currentUser || { id: DEMO_SUPPLIER_PROFILE_ID, name: "공급사", role: "SUPPLIER" },
+                        moq_amount: 150000,
+                        price_lock_type: "FIXED",
+                        items: targetItems.map((it, idx) => {
+                          const defaultPrice = idx === 0 ? 32500 : idx === 1 ? 20000 : 28500;
+                          const unitPrice = Number(pitchPrices[idx] ?? defaultPrice);
+                          return {
+                            rfq_item_id: it.id,
+                            package_weight: 1,
+                            package_price: unitPrice > 0 ? unitPrice : defaultPrice,
+                          };
+                        }),
+                      });
+                      if (!bidRes.success) {
+                        alert(`견적서 저장 실패: ${bidRes.error || "다시 시도해 주세요."}`);
+                        return;
+                      }
+                      const storeName = pitchModalStore.name;
+                      setPitchModalStore(null);
+                      setPitchPrices({});
+                      alert(`🎉 ${storeName}에 견적서가 Supabase DB에 성공적으로 저장·전송되었습니다!`);
+                    } finally {
+                      setPitchSubmitting(false);
+                    }
+                  }}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-md"
+                >
+                  {pitchSubmitting ? "저장 중..." : "견적서 전송하기"}
+                </button>
+              </div>
             </div>
           </div>
         </div>

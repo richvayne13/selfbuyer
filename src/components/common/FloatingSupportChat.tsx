@@ -3,7 +3,11 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRole } from "@/contexts/RoleContext";
-import { createClient } from "@/lib/supabase/client";
+import {
+  createClient,
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+} from "@/lib/supabase/client";
 import { SIGNUP_REGION_DISTRICTS } from "@/lib/regions";
 import {
   MessageCircle,
@@ -52,6 +56,30 @@ const SIDO_LIST = Object.keys(SIGNUP_REGION_DISTRICTS);
 const CONFIGURED_ALERT_ENDPOINT =
   process.env.NEXT_PUBLIC_SUPPORT_ALERT_API_URL || "";
 
+const QUICK_INQUIRY_TOPICS = [
+  "견적·입찰 진행 방법이 궁금합니다.",
+  "계정·비밀번호 또는 사업자 정보 변경을 요청합니다.",
+  "공급사 입점 및 단가표 등록 문의드립니다.",
+  "정산·결제 관련 문의드립니다.",
+];
+
+function formatBubbleTime(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString("ko-KR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+  } catch {
+    return "";
+  }
+}
+
+function getLastReadStorageKey(email?: string): string {
+  return `selfbuyer_support_last_read_${(email || "").trim().toLowerCase()}`;
+}
+
 export function FloatingSupportChat() {
   const { currentUser, isLoggedIn } = useRole();
   const supabase = useMemo(() => createClient(), []);
@@ -69,9 +97,23 @@ export function FloatingSupportChat() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [alertStatus, setAlertStatus] = useState<AlertDeliveryStatus | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const skipAutoLoadRef = useRef(false);
+
+  const markInquiryAsRead = useCallback((email?: string) => {
+    if (typeof window === "undefined" || !email) return;
+    try {
+      window.localStorage.setItem(
+        getLastReadStorageKey(email),
+        new Date().toISOString()
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setUnreadCount(0);
+  }, []);
 
   const selectedRegionLabel = useMemo(
     () => (sido === "기타 전국 지역" ? district : `${sido} ${district}`),
@@ -151,8 +193,63 @@ export function FloatingSupportChat() {
       setRegionConfirmed(false);
       setAlertStatus(null);
       setErrorMsg(null);
+      setUnreadCount(0);
     }
   }, [isLoggedIn]);
+
+  // 챗봇 창 열릴 때 미읽음 초기화
+  useEffect(() => {
+    if (isOpen && currentUser?.email) {
+      markInquiryAsRead(currentUser.email);
+    }
+  }, [isOpen, currentUser?.email, messages.length, markInquiryAsRead]);
+
+  // 챗봇 창이 닫혀 있을 때도 관리자 새 답변 미읽음 배지 확인 (15초 주기)
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.email || isOpen) return;
+    const email = currentUser.email.trim().toLowerCase();
+
+    const checkUnread = async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const { data: inq } = await supabase
+          .from("support_inquiries")
+          .select("id")
+          .eq("user_email", email)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (!inq?.id) return;
+
+        const lastRead =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(getLastReadStorageKey(email))
+            : null;
+
+        let q = supabase
+          .from("support_messages")
+          .select("id", { count: "exact", head: true })
+          .eq("inquiry_id", inq.id)
+          .eq("sender_type", "ADMIN");
+
+        if (lastRead) {
+          q = q.gt("created_at", lastRead);
+        }
+
+        const { count } = await q;
+        setUnreadCount(count || 0);
+      } catch {
+        // ignore background check error
+      }
+    };
+
+    void checkUnread();
+    const timer = setInterval(checkUnread, 15000);
+    return () => clearInterval(timer);
+  }, [isLoggedIn, currentUser?.email, isOpen, supabase]);
 
   // 관리자 답변 실시간 수신 (5초 폴링 + 열린 창에서만 활성화)
   useEffect(() => {
@@ -205,36 +302,52 @@ export function FloatingSupportChat() {
     userEmail: string;
     message: string;
   }) => {
-    const endpoint = CONFIGURED_ALERT_ENDPOINT.trim();
+    const supabaseUrl =
+      process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
+    const supabaseAnonKey =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      DEFAULT_SUPABASE_PUBLISHABLE_KEY;
 
-    if (!endpoint) {
-      setAlertStatus({
-        networkError:
-          "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
-      });
-      return;
-    }
+    const endpoint =
+      CONFIGURED_ALERT_ENDPOINT.trim() ||
+      `${supabaseUrl}/functions/v1/support-telegram-bot`;
 
     try {
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-        signal: AbortSignal.timeout(3000),
+        headers: {
+          "Content-Type": "application/json",
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+        },
+        body: JSON.stringify({
+          action: "notify-inquiry",
+          ...params,
+        }),
+        signal: AbortSignal.timeout(5000),
       });
       const data = await res.json().catch(() => null);
       if (data) {
-        setAlertStatus({
-          telegram: data.telegram,
-          email: data.email,
-        });
+        if (data.telegram?.ok || data.email?.ok) {
+          setAlertStatus({
+            telegram: data.telegram,
+            email: data.email,
+          });
+        } else {
+          setAlertStatus({
+            networkError:
+              currentUser?.role === "ADMIN"
+                ? data.telegram?.error ||
+                  "문의는 DB에 저장되었습니다. Supabase Secrets에 TELEGRAM_BOT_TOKEN과 TELEGRAM_ADMIN_CHAT_IDS를 등록하면 텔레그램 실시간 알림이 동작합니다."
+                : "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
+          });
+        }
       }
     } catch {
       setAlertStatus({
         networkError:
-          currentUser?.role === "ADMIN"
-            ? "문의는 Supabase DB에 저장되었습니다. 텔레그램·이메일 실시간 발송은 알림 서버(npm run support:server) 실행 시 동작합니다."
-            : "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
+          "문의가 운영자 1:1 답변 센터에 정상 접수되었습니다. 답변이 등록되면 이 채팅창에 바로 표시됩니다.",
       });
     }
   };
@@ -415,6 +528,13 @@ export function FloatingSupportChat() {
                     <span>판매자 회원가입</span>
                   </Link>
                 </div>
+                <Link
+                  href="/find-account"
+                  onClick={() => setIsOpen(false)}
+                  className="block text-center text-[11px] font-bold text-slate-500 hover:text-blue-600 pt-1 underline"
+                >
+                  아이디·비밀번호를 잊으셨나요? 계정 찾기
+                </Link>
               </div>
             </div>
           ) : (
@@ -535,16 +655,32 @@ export function FloatingSupportChat() {
                       </div>
                     )}
 
-                    {/* STEP 3 안내 */}
+                    {/* STEP 3 안내 + 빠른 문의 칩 */}
                     {selectedRole && regionConfirmed && (
-                      <div className="bg-white rounded-2xl rounded-tl-sm border border-slate-200 p-3.5 shadow-2xs text-xs text-slate-700 leading-relaxed">
-                        <p className="font-bold text-slate-900 mb-1">
-                          무엇을 도와드릴까요? 💬
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          아래 입력창에 질문을 보내시면 <strong>운영관리자(2인)</strong>에게
-                          알림이 전달되며, 답변이 달리면 이 채팅창에 바로 표시됩니다.
-                        </p>
+                      <div className="bg-white rounded-2xl rounded-tl-sm border border-slate-200 p-3.5 shadow-2xs text-xs text-slate-700 leading-relaxed space-y-2.5">
+                        <div>
+                          <p className="font-bold text-slate-900 mb-1">
+                            무엇을 도와드릴까요? 💬
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            아래 입력창에 질문을 보내시면 <strong>운영관리자</strong>에게
+                            실시간 알림이 전달되며, 답변이 달리면 이 채팅창에 바로 표시됩니다.
+                          </p>
+                        </div>
+                        {messages.length === 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {QUICK_INQUIRY_TOPICS.map((topic) => (
+                              <button
+                                key={topic}
+                                type="button"
+                                onClick={() => setInputText(topic)}
+                                className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 text-[10px] font-bold text-slate-600 transition cursor-pointer"
+                              >
+                                {topic}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -560,30 +696,46 @@ export function FloatingSupportChat() {
                             {isUser
                               ? m.sender_name
                               : `${m.sender_name} (${
-                                  m.channel === "TELEGRAM" ? "텔레그램 답변" : "관리자 답변"
+                                  m.channel === "TELEGRAM" ? "실시간 답변" : "관리자 답변"
                                 })`}
                           </span>
-                          <div
-                            className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap ${
-                              isUser
-                                ? "bg-blue-600 text-white rounded-tr-sm font-medium"
-                                : "bg-emerald-600 text-white rounded-tl-sm font-medium shadow-xs"
-                            }`}
-                          >
-                            {m.content}
+                          <div className={`flex items-end gap-1.5 max-w-[90%] ${isUser ? "flex-row-reverse" : "flex-row"}`}>
+                            <div
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                                isUser
+                                  ? "bg-blue-600 text-white rounded-tr-sm font-medium"
+                                  : "bg-emerald-600 text-white rounded-tl-sm font-medium shadow-xs"
+                              }`}
+                            >
+                              {m.content}
+                            </div>
+                            <span className="text-[9px] text-slate-400 shrink-0 pb-0.5">
+                              {formatBubbleTime(m.created_at)}
+                            </span>
                           </div>
                         </div>
                       );
                     })}
 
-                    {/* 관리자 알림 발송 상태 투명 안내 */}
+                    {/* 상담 종료 안내 */}
+                    {activeInquiry?.status === "CLOSED" && (
+                      <div className="p-3 rounded-xl bg-slate-200/70 border border-slate-300 text-[11px] text-slate-700 font-bold text-center">
+                        상담이 종료되었습니다. 추가 문의가 필요하시면 메시지를 보내 다시 열 수 있습니다.
+                      </div>
+                    )}
+
+                    {/* 접수 완료 안내 (일반 회원은 깔끔한 문구, 관리자는 전송 상세 표시) */}
                     {alertStatus && (
                       <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[10px] text-slate-600 space-y-1">
                         <div className="font-extrabold text-slate-700 flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>문의가 Supabase DB에 정상 접수되었습니다.</span>
+                          <span>
+                            {currentUser?.role === "ADMIN"
+                              ? "문의가 Supabase DB에 정상 접수되었습니다."
+                              : "운영팀에 문의가 정상 접수되었습니다."}
+                          </span>
                         </div>
-                        {alertStatus.telegram && (
+                        {currentUser?.role === "ADMIN" && alertStatus.telegram && (
                           <p>
                             • 텔레그램 알림:{" "}
                             {alertStatus.telegram.ok
@@ -591,7 +743,7 @@ export function FloatingSupportChat() {
                               : `미발송 (${alertStatus.telegram.error})`}
                           </p>
                         )}
-                        {alertStatus.email && (
+                        {currentUser?.role === "ADMIN" && alertStatus.email && (
                           <p>
                             • 관리자 이메일:{" "}
                             {alertStatus.email.ok
@@ -599,7 +751,12 @@ export function FloatingSupportChat() {
                               : `미발송 (${alertStatus.email.error})`}
                           </p>
                         )}
-                        {alertStatus.networkError && (
+                        {currentUser?.role !== "ADMIN" && (
+                          <p className="text-slate-500">
+                            담당자 확인 후 답변이 등록되면 채팅 버튼에 알림 배지로 바로 안내해 드립니다.
+                          </p>
+                        )}
+                        {currentUser?.role === "ADMIN" && alertStatus.networkError && (
                           <p className="text-slate-500">{alertStatus.networkError}</p>
                         )}
                       </div>
@@ -652,17 +809,22 @@ export function FloatingSupportChat() {
         </div>
       )}
 
-      {/* 우측 하단 플로팅 실행 버튼 */}
+      {/* 우측 하단 플로팅 실행 버튼 (미읽음 답변 빨간 배지 포함) */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="group flex items-center gap-2.5 px-4 py-3.5 rounded-full bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xl shadow-blue-600/30 transition-all cursor-pointer"
+        className="relative group flex items-center gap-2.5 px-4 py-3.5 rounded-full bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xl shadow-blue-600/30 transition-all cursor-pointer"
         aria-label="1:1 문의 챗봇 열기"
       >
         <MessageCircle className="w-5 h-5" />
         <span className="text-xs font-black tracking-tight">
-          {isOpen ? "상담 닫기" : "1:1 문의"}
+          {isOpen ? "상담 닫기" : unreadCount > 0 ? "새 답변 도착" : "1:1 문의"}
         </span>
+        {!isOpen && unreadCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center shadow-md ring-2 ring-white animate-bounce">
+            {unreadCount > 9 ? "9+" : unreadCount}
+          </span>
+        )}
       </button>
     </div>
   );
