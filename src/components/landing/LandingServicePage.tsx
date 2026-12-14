@@ -99,7 +99,7 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={heroIllustration.src}
-              alt="셀프바이어: 도매 물류 허브와 외식 매장을 연결하는 콜드체인 직거래 및 견적 비교 생태계"
+              alt="채용·조리·서빙·마감 1인 10역 사장님의 구매 업무를 셀프바이어가 견적 비교와 도매 콜드체인 직거래로 완벽하게 해결하는 일러스트"
               className="w-full h-auto mx-auto select-none pointer-events-none mix-blend-multiply"
             />
           </div>
