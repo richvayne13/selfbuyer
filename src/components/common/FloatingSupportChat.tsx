@@ -442,7 +442,7 @@ export function FloatingSupportChat() {
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
       {/* 챗봇 팝업 패널 */}
       {isOpen && (
-        <div className="w-[350px] sm:w-[390px] max-w-[calc(100vw-2rem)] bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+        <div className="w-[380px] sm:w-[460px] max-w-[calc(100vw-1.5rem)] bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
           {/* 상단 헤더 */}
           <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -542,7 +542,7 @@ export function FloatingSupportChat() {
             <>
               <div
                 ref={scrollRef}
-                className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-slate-50/70 min-h-[300px] max-h-[430px]"
+                className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/70 min-h-[380px] max-h-[540px]"
               >
                 {loadingHistory ? (
                   <div className="flex items-center justify-center py-10 text-xs text-slate-400 gap-2">
@@ -813,11 +813,11 @@ export function FloatingSupportChat() {
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="relative group flex items-center gap-2.5 px-4 py-3.5 rounded-full bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xl shadow-blue-600/30 transition-all cursor-pointer"
+        className="relative group flex items-center gap-2.5 px-5 py-4 rounded-full bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xl shadow-blue-600/35 transition-all cursor-pointer"
         aria-label="1:1 문의 챗봇 열기"
       >
-        <MessageCircle className="w-5 h-5" />
-        <span className="text-xs font-black tracking-tight">
+        <MessageCircle className="w-6 h-6" />
+        <span className="text-sm font-black tracking-tight">
           {isOpen ? "상담 닫기" : unreadCount > 0 ? "새 답변 도착" : "1:1 문의"}
         </span>
         {!isOpen && unreadCount > 0 && (
