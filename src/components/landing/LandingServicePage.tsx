@@ -27,7 +27,7 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
   return (
     <div className="w-full flex flex-col min-h-screen bg-white overflow-hidden">
       {/* =========================================================================
-          SECTION 1. 첫 화면 대형 배너: "매장내 관리부터 매장외 관리까지 사장님의 구매 업무를 덜어드릴게요"
+          SECTION 1. 첫 화면 대형 배너: "채용부터 서빙, 마감까지 1인 10역 하시는 사장님..."
          ========================================================================= */}
       <section id="banner" className="w-full bg-white pt-16 sm:pt-24 pb-12 sm:pb-20 px-6 sm:px-12 lg:px-20 border-b border-gray-200 relative overflow-hidden">
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-100/35 via-indigo-50/25 to-emerald-100/35 blur-3xl pointer-events-none rounded-full" />
@@ -38,15 +38,15 @@ export function LandingServicePage({ onSwitchView }: LandingServicePageProps) {
             <span>셀프바이어의 약속</span>
           </div>
 
-          <div className="space-y-3 sm:space-y-4">
-            <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
-              매장내 관리부터
+          <div className="space-y-3 sm:space-y-5 max-w-4xl mx-auto">
+            <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-gray-950 tracking-tight leading-snug break-keep">
+              &ldquo;채용부터 서빙, 마감까지 1인 10역 하시는 사장님.
             </h1>
-            <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-gray-950 tracking-tight leading-tight break-keep">
-              매장외 관리까지
-            </h2>
-            <p className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-blue-600 tracking-tight leading-tight pt-2 sm:pt-4 break-keep">
-              사장님의 구매 업무를 덜어드릴게요
+            <p className="text-xl sm:text-3xl md:text-4xl lg:text-[42px] font-extrabold text-gray-800 tracking-tight leading-snug break-keep">
+              그 많고 많은 업무 중{" "}
+              <span className="text-blue-600 font-black">&lsquo;구매 업무&rsquo;만은</span>
+              <br className="hidden sm:inline" />{" "}
+              저희가 완벽하게 해결해 드릴게요.&rdquo;
             </p>
           </div>
 
